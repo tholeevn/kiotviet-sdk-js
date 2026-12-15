@@ -1,7 +1,9 @@
+import { buildCustomerBody, validateCustomerInput, type CustomerInput } from './customers.js';
 import { createTokenProvider, type TokenCache } from './auth.js';
 import { KiotVietError, KiotVietPayloadError } from './errors.js';
 import { createHttp, type Query } from './http.js';
 import { normalizeBankAccount, normalizeBranch, normalizeProduct, normalizeSaleChannel, normalizeUser } from './normalize/catalog.js';
+import { toKvPhone, toPhoneE164 } from './normalize/common.js';
 import { normalizeCustomer, normalizeInvoice, normalizeOrder } from './normalize/sales.js';
 import { iteratePages } from './pages.js';
 import type {
@@ -80,7 +82,10 @@ export interface KiotVietClient {
   getInvoice(id: number): Promise<KiotVietInvoice>;
   getInvoiceByCode(code: string): Promise<KiotVietInvoice | null>;
   listInvoicesByOrder(orderId: number): Promise<KiotVietInvoice[]>;
-  // Customer and order write methods are added to this interface by later tasks.
+  findCustomers(q: { phone: string } | { code: string }): Promise<KiotVietCustomer[]>;
+  createCustomer(input: CustomerInput): Promise<KiotVietCustomer>;
+  updateCustomer(id: number, input: Partial<CustomerInput>): Promise<KiotVietCustomer>;
+  // Order write methods are added to this interface by later tasks.
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -231,6 +236,50 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
     getProduct: (id) => detail(`/products/${id}`, normalizeProduct),
     getProductByCode: (c) => detailOrNull(`/products/code/${code(c)}`, normalizeProduct),
     getCustomer: (id) => detail(`/customers/${id}`, normalizeCustomer),
+    async findCustomers(q) {
+      let query: Query;
+      let wantE164: string | null = null;
+      if ('phone' in q) {
+        wantE164 = toPhoneE164(q.phone);
+        if (wantE164 === null) throw new KiotVietError('phone is not a valid Vietnamese number', { kind: 'validation' });
+        query = { contactNumber: toKvPhone(wantE164) };
+      } else {
+        if (typeof q.code !== 'string' || q.code.trim() === '') {
+          throw new KiotVietError('customer code is required', { kind: 'validation' });
+        }
+        query = { code: q.code };
+      }
+      const out: KiotVietCustomer[] = [];
+      for await (const p of paged('/customers', normalizeCustomer, query, {}, false)) {
+        const bad = p.failures[0];
+        if (bad) {
+          throw new KiotVietPayloadError(`customer ${bad.id ?? '?'} could not be read: ${bad.reason}`, { endpoint: '/customers' });
+        }
+        for (const c of p.items) {
+          if (wantE164 === null || toPhoneE164(c.phone) === wantE164) out.push(c);
+        }
+      }
+      return out;
+    },
+
+    async createCustomer(input) {
+      validateCustomerInput(input, 'create');
+      const branchId = input.branchId ?? o.defaults?.branchId;
+      if (branchId === undefined) {
+        throw new KiotVietError('createCustomer requires branchId (input or defaults.branchId)', { kind: 'validation' });
+      }
+      const body = buildCustomerBody({ ...input, branchId });
+      const res = await http.post<unknown>('/customers', body);
+      return normalizeCustomer(unwrap(res, '/customers'), ctx);
+    },
+
+    async updateCustomer(id, input) {
+      validateCustomerInput(input, 'update');
+      const path = `/customers/${id}`;
+      const res = await http.put<unknown>(path, buildCustomerBody(input));
+      return normalizeCustomer(unwrap(res, path), ctx);
+    },
+
     getOrder: (id) => detail(`/orders/${id}`, normalizeOrder),
     getOrderByCode: (c) => detailOrNull(`/orders/code/${code(c)}`, normalizeOrder),
     getInvoice: (id) => detail(`/invoices/${id}`, normalizeInvoice),

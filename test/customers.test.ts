@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createKiotVietClient, type KiotVietClientOptions } from '../src/client.js';
+import { buildCustomerBody, validateCustomerInput, type CustomerInput } from '../src/customers.js';
+import { KiotVietError } from '../src/errors.js';
+import { fakeFetch, type FakeResponse } from './helpers/fake-fetch.js';
+import { rawCustomer } from './helpers/builders.js';
+
+const TOKEN: FakeResponse = { json: { access_token: 'TKN', expires_in: 86400 } };
+const fixture = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8')).body;
+
+function setup(responses: FakeResponse[], extra: Partial<KiotVietClientOptions> = {}) {
+  const f = fakeFetch([TOKEN, ...responses]);
+  const client = createKiotVietClient({
+    clientId: 'cid',
+    clientSecret: 'secret-xyz',
+    retailer: 'shop1',
+    fetch: f.fetch,
+    sleep: async () => {},
+    maxRetries: 0,
+    ...extra,
+  });
+  const api = () => f.calls.slice(1);
+  return { client, api };
+}
+
+function kind(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (e) {
+    return e instanceof KiotVietError ? e.kind : 'other';
+  }
+  return undefined;
+}
+
+async function kindAsync(p: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await p;
+  } catch (e) {
+    return e instanceof KiotVietError ? e.kind : 'other';
+  }
+  return undefined;
+}
+
+const org: CustomerInput = {
+  name: 'A',
+  phone: '+84912345678',
+  gender: 'female',
+  einvoice: { buyerType: 'organization', organization: 'Cty', taxCode: '0101', address: 'HN', email: 'a@x.vn' },
+};
+
+describe('buildCustomerBody', () => {
+  it('maps the documented fields and omits undefined', () => {
+    const b = buildCustomerBody(org);
+    expect(b).toEqual({
+      name: 'A',
+      contactNumber: '0912345678',
+      gender: false,
+      type: 1,
+      organization: 'Cty',
+      taxCode: '0101',
+      addressEInvoice: 'HN',
+      emailEInvoice: 'a@x.vn',
+    });
+    expect(Object.values(b).includes(undefined)).toBe(false);
+  });
+  it('maps the remaining fields; branchId stays a plain number', () => {
+    const b = buildCustomerBody({
+      name: 'B',
+      note: 'n',
+      branchId: 3,
+      einvoice: {
+        buyerType: 'individual',
+        idNumber: '0123',
+        buyerName: 'Bn',
+        bankAccount: '111',
+        bankName: 'VCB',
+        budgetCode: 'bc',
+        administrativeAreaId: 5,
+        phone: '84987654321',
+      },
+    });
+    expect(b).toMatchObject({
+      comments: 'n',
+      branchId: 3,
+      type: 0,
+      passportNumber: '0123',
+      buyerNameEInvoice: 'Bn',
+      bankNumberEinv: '111',
+      bankNameEinv: 'VCB',
+      budgetCodeEInvoice: 'bc',
+      administrativeAreaIdEInvoice: 5,
+      contactNumberEInvoice: '0987654321',
+    });
+    expect('nameEInvoice' in b).toBe(false);
+  });
+});
+
+describe('validateCustomerInput', () => {
+  it('rejects incomplete organizations', () => {
+    for (const k of ['organization', 'taxCode', 'address'] as const) {
+      const e = { ...org.einvoice!, [k]: undefined };
+      expect(kind(() => validateCustomerInput({ ...org, einvoice: e }, 'create'))).toBe('validation');
+    }
+  });
+  it('rejects 51-char tax code, empty name on create, bad phone', () => {
+    expect(kind(() => validateCustomerInput({ ...org, einvoice: { ...org.einvoice!, taxCode: '1'.repeat(51) } }, 'create'))).toBe('validation');
+    expect(kind(() => validateCustomerInput({ name: ' ' }, 'create'))).toBe('validation');
+    expect(kind(() => validateCustomerInput({ name: 'A', phone: 'abc' }, 'create'))).toBe('validation');
+  });
+  it('accepts a valid org and a partial update', () => {
+    expect(kind(() => validateCustomerInput(org, 'create'))).toBeUndefined();
+    expect(kind(() => validateCustomerInput({}, 'update'))).toBeUndefined();
+  });
+});
+
+describe('findCustomers', () => {
+  it('queries 0-prefixed phone and filters partial matches client-side', async () => {
+    const { client, api } = setup([
+      { json: { total: 2, pageSize: 100, data: [rawCustomer({ id: 1, contactNumber: '0912345678' }), rawCustomer({ id: 2, contactNumber: '09123456789' })] } },
+    ]);
+    const r = await client.findCustomers({ phone: '+84912345678' });
+    expect(r.map((c) => c.id)).toEqual([1]);
+    expect(api()).toHaveLength(1);
+    expect(new URL(api()[0]!.url).searchParams.get('contactNumber')).toBe('0912345678');
+  });
+  it('rejects an invalid phone without calling the API', async () => {
+    const { client, api } = setup([]);
+    expect(await kindAsync(client.findCustomers({ phone: 'abc' }))).toBe('validation');
+    expect(api()).toHaveLength(0);
+  });
+  it('looks up by code', async () => {
+    const { client, api } = setup([{ json: { total: 1, pageSize: 100, data: [rawCustomer({ id: 9, code: 'KH01' })] } }]);
+    const r = await client.findCustomers({ code: 'KH01' });
+    expect(r).toHaveLength(1);
+    expect(api()).toHaveLength(1);
+    const u = new URL(api()[0]!.url);
+    expect(u.pathname).toBe('/customers');
+    expect(u.searchParams.get('code')).toBe('KH01');
+  });
+  it('reads the live fixture', async () => {
+    const { client } = setup([{ json: fixture('customers-by-phone-full') }]);
+    const r = await client.findCustomers({ phone: '0900000002' });
+    expect(r).toHaveLength(1);
+  });
+});
+
+describe('createCustomer', () => {
+  it('POSTs the body with a numeric branchId from defaults and reads the { data } wrapper', async () => {
+    const { client, api } = setup([{ json: fixture('customer-create-org-branch-number') }], { defaults: { branchId: 3 } });
+    const c = await client.createCustomer(org);
+    expect(c.id).toBeGreaterThan(0);
+    expect(api()).toHaveLength(1);
+    expect(api()[0]!.init.method).toBe('POST');
+    expect(new URL(api()[0]!.url).pathname).toBe('/customers');
+    expect(api()[0]!.body).toMatchObject({ name: 'A', contactNumber: '0912345678', branchId: 3, type: 1 });
+  });
+  it('input.branchId wins over defaults and a bare object is accepted', async () => {
+    const { client, api } = setup([{ json: rawCustomer({ id: 5 }) }], { defaults: { branchId: 3 } });
+    const c = await client.createCustomer({ name: 'A', branchId: 8 });
+    expect(c.id).toBe(5);
+    expect((api()[0]!.body as Record<string, unknown>).branchId).toBe(8);
+  });
+  it('requires a branch and valid input with zero requests', async () => {
+    const { client, api } = setup([]);
+    expect(await kindAsync(client.createCustomer({ name: 'A' }))).toBe('validation');
+    expect(await kindAsync(client.createCustomer({ name: '', branchId: 1 }))).toBe('validation');
+    expect(api()).toHaveLength(0);
+  });
+});
+
+describe('updateCustomer', () => {
+  it('PUTs e-invoice fields to /customers/{id}', async () => {
+    const { client, api } = setup([{ json: JSON.parse(readFileSync(new URL('./fixtures/customer-update-einvoice.json', import.meta.url), 'utf8')).update.body }]);
+    const c = await client.updateCustomer(7, { einvoice: { buyerType: 'individual', email: 'user1@example.com' } });
+    expect(c.id).toBeGreaterThan(0);
+    expect(api()).toHaveLength(1);
+    expect(api()[0]!.init.method).toBe('PUT');
+    expect(new URL(api()[0]!.url).pathname).toBe('/customers/7');
+    expect(api()[0]!.body).toEqual({ type: 0, emailEInvoice: 'user1@example.com' });
+  });
+  it('validates before sending', async () => {
+    const { client, api } = setup([]);
+    expect(await kindAsync(client.updateCustomer(7, { einvoice: { buyerType: 'organization' } }))).toBe('validation');
+    expect(api()).toHaveLength(0);
+  });
+});
