@@ -1,0 +1,6 @@
+{
+  "rule": "allowsSale+basePrice>0+onHand>0 in first branch",
+  "productId": 1029229000,
+  "onHand": 92,
+  "basePrice": 1000
+}

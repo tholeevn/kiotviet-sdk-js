@@ -201,7 +201,7 @@ async function main(): Promise<void> {
     console.log('Writes skipped: /settings or /orders is not readable, ordering may not be enabled on this store.');
   } else {
     const branchId = listOf(branches.body)[0]?.id;
-    const taxId = [taxes, taxesAlt1, taxesAlt2].map((t) => listOf(t.body)[0]?.taxId).find((x) => typeof x === 'number');
+    const taxId = [taxes, taxesAlt1, taxesAlt2].map((t) => listOf(t.body)[0]?.taxId ?? listOf(t.body)[0]?.id).find((x) => typeof x === 'number');
     const settingsBody = asRec(settings.body);
     const allowOrderWhenOutStock = settingsBody.AllowOrderWhenOutStock === true;
     // Read-only product scan: up to 3 pages of 100 with inventory, to find something orderable.

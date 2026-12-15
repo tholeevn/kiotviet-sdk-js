@@ -1,7 +1,7 @@
 {
   "_http": 200,
   "_query": {
-    "lastModifiedFrom": {},
+    "lastModifiedFrom": "2026-12-08T10:48:24",
     "includeRemoveIds": true,
     "pageSize": 3
   },
@@ -83,6 +83,6 @@
         "isActive": true
       }
     ],
-    "timestamp": "2026-12-15T10:32:44.8240988+07:00"
+    "timestamp": "2026-12-15T10:48:24.9007520+07:00"
   }
 }

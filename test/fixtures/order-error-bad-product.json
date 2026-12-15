@@ -24,17 +24,20 @@
   "_requestBody": {
     "branchId": 1000022586,
     "makeInvoice": false,
+    "customer": {
+      "id": 1014597296
+    },
     "orderDetails": [
       {
         "productId": 1,
         "quantity": 1,
-        "price": 0
+        "price": 1000
       }
     ],
-    "description": "[HL:HLTEST-1797305565688-3] thu"
+    "description": "[HL:HLTEST-1797306505958-3] thu"
   },
   "error": {
-    "kind": "unknown",
+    "kind": "bad_request",
     "httpStatus": 420,
     "endpoint": "/orders",
     "message": "Hàng hóa: 1 không hợp lệ",

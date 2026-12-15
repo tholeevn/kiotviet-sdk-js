@@ -25,9 +25,25 @@
     "vary"
   ],
   "body": {
-    "total": 0,
-    "pageSize": 0,
-    "data": [],
-    "timestamp": "2026-12-15T10:32:45.8739353+07:00"
+    "total": 1,
+    "pageSize": 20,
+    "data": [
+      {
+        "id": 1014597296,
+        "code": "HLTEST-C-1797306505958",
+        "name": "<redacted>",
+        "contactNumber": "0900000002",
+        "emailEInvoice": "user1@example.com",
+        "retailerId": 501256698,
+        "branchId": 1000022586,
+        "locationName": "",
+        "wardName": "",
+        "modifiedDate": "2026-12-15T10:48:26.8100000",
+        "createdDate": "2026-12-15T10:48:26.2700000",
+        "type": 0,
+        "debt": 0
+      }
+    ],
+    "timestamp": "2026-12-15T10:48:27.0553872+07:00"
   }
 }

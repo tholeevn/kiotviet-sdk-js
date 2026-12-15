@@ -22,15 +22,18 @@
     "vary"
   ],
   "_requestBody": {
-    "code": "HLTEST-C-1797305565688-O",
+    "code": "HLTEST-C-1797306505958-O",
     "name": "<redacted>",
     "type": 1,
     "organization": "<redacted>",
     "taxCode": "0900000003",
-    "addressEInvoice": "<redacted>"
+    "addressEInvoice": "<redacted>",
+    "branchId": [
+      1000022586
+    ]
   },
   "error": {
-    "kind": "unknown",
+    "kind": "bad_request",
     "httpStatus": 420,
     "endpoint": "/customers",
     "message": "Bạn chưa nhập chi nhánh",

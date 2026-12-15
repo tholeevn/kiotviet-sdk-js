@@ -22,12 +22,15 @@
     "vary"
   ],
   "_requestBody": {
-    "code": "HLTEST-C-1797305565688",
+    "code": "HLTEST-C-1797306505958",
     "name": "<redacted>",
-    "contactNumber": "0900000002"
+    "contactNumber": "0900000002",
+    "branchId": [
+      1000022586
+    ]
   },
   "error": {
-    "kind": "unknown",
+    "kind": "bad_request",
     "httpStatus": 420,
     "endpoint": "/customers",
     "message": "Bạn chưa nhập chi nhánh",

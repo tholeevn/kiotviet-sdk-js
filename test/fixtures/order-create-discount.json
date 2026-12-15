@@ -1,9 +1,10 @@
 {
-  "_http": 420,
+  "_http": 200,
   "_query": null,
   "_headers": [
     "__revision",
     "cache-control",
+    "content-encoding",
     "content-length",
     "content-type",
     "date",
@@ -24,29 +25,71 @@
   "_requestBody": {
     "branchId": 1000022586,
     "makeInvoice": false,
+    "customer": {
+      "id": 1014597296
+    },
     "orderDetails": [
       {
-        "productId": 1029228982,
-        "productCode": "MP00026",
+        "productId": 1029229000,
+        "productCode": "MP00076",
         "quantity": 1,
-        "price": 0,
+        "price": 1000,
         "discount": 1000
       }
     ],
-    "description": "[HL:HLTEST-1797305565688-5] thu",
+    "description": "[HL:HLTEST-1797306505958-5] thu",
     "discount": 2000
   },
-  "error": {
-    "kind": "unknown",
-    "httpStatus": 420,
-    "endpoint": "/orders",
-    "message": "Aprilskin Magic Snow Cushion New #21: Đặt hàng quá số lượng cho phép",
-    "raw": {
-      "responseStatus": {
-        "errorCode": "KvValidateOrderException",
-        "message": "Aprilskin Magic Snow Cushion New #21: Đặt hàng quá số lượng cho phép",
-        "errors": []
+  "body": {
+    "id": 1015933816,
+    "code": "DH000003",
+    "purchaseDate": "2026-12-15T10:48:28.9770000",
+    "branchId": 1000022586,
+    "branchName": "Chi nhánh trung tâm",
+    "soldById": 1000056577,
+    "soldByName": "<redacted>",
+    "customerId": 1014597296,
+    "customerCode": "HLTEST-C-1797306505958",
+    "customerName": "<redacted>",
+    "total": -2000,
+    "totalPayment": 0,
+    "discount": 2000,
+    "discountRatio": 0,
+    "status": 1,
+    "statusValue": "Phiếu tạm",
+    "retailerId": 501256698,
+    "description": "[HL:HLTEST-1797306505958-5] thu",
+    "usingCod": false,
+    "createdDate": "2026-12-15T10:48:29.0200000",
+    "SaleChannelId": 1000028291,
+    "PriceBookId": 0,
+    "orderDetails": [
+      {
+        "productId": 1029229000,
+        "productCode": "MP00076",
+        "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+        "productType": 2,
+        "isMaster": true,
+        "quantity": 1,
+        "price": 1000,
+        "discount": 1000,
+        "discountRatio": 0,
+        "viewDiscount": 1000,
+        "orderDetailTaxs": [],
+        "subTotal": 0
       }
+    ],
+    "SaleChannelName": "Khác",
+    "SaleChannel": {
+      "IsNotDelete": true,
+      "Img": "fas fa-shopping-cart",
+      "RetailerId": 501256698,
+      "Position": 99,
+      "IsActive": true,
+      "CreatedBy": 0,
+      "CreatedDate": "2026-12-15T08:30:56.2430000",
+      "Id": 1000028291,
+      "Name": "Khác"
     }
   }
 }

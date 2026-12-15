@@ -1,7 +1,7 @@
 {
   "_http": 200,
   "_query": {
-    "lastModifiedFrom": {},
+    "lastModifiedFrom": "2026-12-15T10:43:23",
     "pageSize": 50
   },
   "_headers": [
@@ -26,9 +26,206 @@
     "vary"
   ],
   "body": {
-    "total": 0,
+    "total": 5,
     "pageSize": 50,
-    "data": [],
-    "timestamp": "2026-12-15T10:32:46.8061998+07:00"
+    "data": [
+      {
+        "id": 1015933812,
+        "code": "DH000001",
+        "purchaseDate": "2026-12-15T10:48:27.2630000",
+        "branchId": 1000022586,
+        "branchName": "Chi nhánh trung tâm",
+        "soldById": 1000056577,
+        "soldByName": "<redacted>",
+        "customerId": 1014597296,
+        "customerCode": "HLTEST-C-1797306505958",
+        "customerName": "<redacted>",
+        "total": 1000,
+        "totalPayment": 0,
+        "discount": 0,
+        "status": 1,
+        "statusValue": "Phiếu tạm",
+        "retailerId": 501256698,
+        "description": "[HL:HLTEST-1797306505958-1] thu",
+        "usingCod": false,
+        "createdDate": "2026-12-15T10:48:27.3270000",
+        "SaleChannelId": 1000028291,
+        "PriceBookId": 0,
+        "orderDetails": [
+          {
+            "productId": 1029229000,
+            "productCode": "MP00076",
+            "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+            "isMaster": true,
+            "quantity": 1,
+            "price": 1000,
+            "discount": 0,
+            "discountRatio": 0,
+            "viewDiscount": 0,
+            "orderDetailTaxs": [],
+            "subTotal": 0
+          }
+        ],
+        "SaleChannelName": "Khác"
+      },
+      {
+        "id": 1015933814,
+        "code": "DH000002",
+        "purchaseDate": "2026-12-15T10:48:28.2070000",
+        "branchId": 1000022586,
+        "branchName": "Chi nhánh trung tâm",
+        "soldById": 1000056577,
+        "soldByName": "<redacted>",
+        "customerId": 1014597296,
+        "customerCode": "HLTEST-C-1797306505958",
+        "customerName": "<redacted>",
+        "total": 1000,
+        "totalPayment": 0,
+        "discount": 0,
+        "status": 1,
+        "statusValue": "Phiếu tạm",
+        "retailerId": 501256698,
+        "description": "[HL:HLTEST-1797306505958-4] thu",
+        "usingCod": false,
+        "createdDate": "2026-12-15T10:48:28.3070000",
+        "SaleChannelId": 1000028291,
+        "PriceBookId": 0,
+        "orderDetails": [
+          {
+            "productId": 1029229000,
+            "productCode": "MP00076",
+            "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+            "isMaster": true,
+            "quantity": 1,
+            "price": 1000,
+            "discount": 0,
+            "discountRatio": 0,
+            "viewDiscount": 0,
+            "orderDetailTaxs": [],
+            "subTotal": 0
+          }
+        ],
+        "SaleChannelName": "Khác"
+      },
+      {
+        "id": 1015933816,
+        "code": "DH000003",
+        "purchaseDate": "2026-12-15T10:48:28.9770000",
+        "branchId": 1000022586,
+        "branchName": "Chi nhánh trung tâm",
+        "soldById": 1000056577,
+        "soldByName": "<redacted>",
+        "customerId": 1014597296,
+        "customerCode": "HLTEST-C-1797306505958",
+        "customerName": "<redacted>",
+        "total": -2000,
+        "totalPayment": 0,
+        "discount": 2000,
+        "discountRatio": 0,
+        "status": 1,
+        "statusValue": "Phiếu tạm",
+        "retailerId": 501256698,
+        "description": "[HL:HLTEST-1797306505958-5] thu",
+        "usingCod": false,
+        "createdDate": "2026-12-15T10:48:29.0200000",
+        "SaleChannelId": 1000028291,
+        "PriceBookId": 0,
+        "orderDetails": [
+          {
+            "productId": 1029229000,
+            "productCode": "MP00076",
+            "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+            "isMaster": true,
+            "quantity": 1,
+            "price": 1000,
+            "discount": 1000,
+            "discountRatio": 0,
+            "viewDiscount": 1000,
+            "orderDetailTaxs": [],
+            "subTotal": 0
+          }
+        ],
+        "SaleChannelName": "Khác"
+      },
+      {
+        "id": 1015933817,
+        "code": "DH000004",
+        "purchaseDate": "2026-12-15T10:48:29.6400000",
+        "branchId": 1000022586,
+        "branchName": "Chi nhánh trung tâm",
+        "soldById": 1000056577,
+        "soldByName": "<redacted>",
+        "customerId": 1014597296,
+        "customerCode": "HLTEST-C-1797306505958",
+        "customerName": "<redacted>",
+        "total": 1000,
+        "totalPayment": 0,
+        "discount": 0,
+        "status": 1,
+        "statusValue": "Phiếu tạm",
+        "retailerId": 501256698,
+        "description": "[HL:HLTEST-1797306505958-7] thu",
+        "usingCod": true,
+        "createdDate": "2026-12-15T10:48:29.7900000",
+        "SaleChannelId": 1000028291,
+        "PriceBookId": 0,
+        "orderDetails": [
+          {
+            "productId": 1029229000,
+            "productCode": "MP00076",
+            "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+            "isMaster": true,
+            "quantity": 1,
+            "price": 1000,
+            "discount": 0,
+            "discountRatio": 0,
+            "viewDiscount": 0,
+            "orderDetailTaxs": [],
+            "subTotal": 0
+          }
+        ],
+        "SaleChannelName": "Khác"
+      },
+      {
+        "id": 1015933819,
+        "code": "DH000005",
+        "purchaseDate": "2026-12-15T10:48:30.5700000",
+        "branchId": 1000022586,
+        "branchName": "Chi nhánh trung tâm",
+        "soldById": 1000056577,
+        "soldByName": "<redacted>",
+        "customerId": 1014597296,
+        "customerCode": "HLTEST-C-1797306505958",
+        "customerName": "<redacted>",
+        "total": 1000,
+        "totalPayment": 0,
+        "discount": 0,
+        "status": 1,
+        "statusValue": "Phiếu tạm",
+        "retailerId": 501256698,
+        "description": "[HL:HLTEST-1797306505958-8] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "usingCod": false,
+        "createdDate": "2026-12-15T10:48:30.6330000",
+        "SaleChannelId": 1000028291,
+        "PriceBookId": 0,
+        "orderDetails": [
+          {
+            "productId": 1029229000,
+            "productCode": "MP00076",
+            "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+            "isMaster": true,
+            "quantity": 1,
+            "price": 1000,
+            "discount": 0,
+            "discountRatio": 0,
+            "viewDiscount": 0,
+            "orderDetailTaxs": [],
+            "subTotal": 0
+          }
+        ],
+        "SaleChannelName": "Khác"
+      }
+    ],
+    "timestamp": "2026-12-15T10:48:34.4643501+07:00"
   }
 }

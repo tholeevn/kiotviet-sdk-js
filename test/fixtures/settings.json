@@ -24,9 +24,9 @@
   ],
   "body": {
     "ManagerCustomerByBranch": false,
-    "AllowOrderWhenOutStock": false,
+    "AllowOrderWhenOutStock": true,
     "AllowSellWhenOrderOutStock": true,
-    "AllowSellWhenOutStock": false,
+    "AllowSellWhenOutStock": true,
     "ProductVATType": 0,
     "isApplyTaxReductionVAT": 0
   }

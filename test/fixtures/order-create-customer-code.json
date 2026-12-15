@@ -1,3 +1,92 @@
 {
-  "skipped": "customer-create did not return an id, so no customer code is available"
+  "_http": 200,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "_requestBody": {
+    "branchId": 1000022586,
+    "makeInvoice": false,
+    "customer": {
+      "code": "HLTEST-C-1797306505958"
+    },
+    "orderDetails": [
+      {
+        "productId": 1029229000,
+        "productCode": "MP00076",
+        "quantity": 1,
+        "price": 1000
+      }
+    ],
+    "description": "[HL:HLTEST-1797306505958-4] thu"
+  },
+  "body": {
+    "id": 1015933814,
+    "code": "DH000002",
+    "purchaseDate": "2026-12-15T10:48:28.2070000",
+    "branchId": 1000022586,
+    "branchName": "Chi nhánh trung tâm",
+    "soldById": 1000056577,
+    "soldByName": "<redacted>",
+    "customerId": 1014597296,
+    "customerCode": "HLTEST-C-1797306505958",
+    "customerName": "<redacted>",
+    "total": 1000,
+    "totalPayment": 0,
+    "discount": 0,
+    "status": 1,
+    "statusValue": "Phiếu tạm",
+    "retailerId": 501256698,
+    "description": "[HL:HLTEST-1797306505958-4] thu",
+    "usingCod": false,
+    "createdDate": "2026-12-15T10:48:28.3070000",
+    "SaleChannelId": 1000028291,
+    "PriceBookId": 0,
+    "orderDetails": [
+      {
+        "productId": 1029229000,
+        "productCode": "MP00076",
+        "productName": "Son Bóng Peripera Ink Glasting Lip Gloss Date 6/2027",
+        "productType": 2,
+        "isMaster": true,
+        "quantity": 1,
+        "price": 1000,
+        "discount": 0,
+        "discountRatio": 0,
+        "viewDiscount": 0,
+        "orderDetailTaxs": [],
+        "subTotal": 1000
+      }
+    ],
+    "SaleChannelName": "Khác",
+    "SaleChannel": {
+      "IsNotDelete": true,
+      "Img": "fas fa-shopping-cart",
+      "RetailerId": 501256698,
+      "Position": 99,
+      "IsActive": true,
+      "CreatedBy": 0,
+      "CreatedDate": "2026-12-15T08:30:56.2430000",
+      "Id": 1000028291,
+      "Name": "Khác"
+    }
+  }
 }

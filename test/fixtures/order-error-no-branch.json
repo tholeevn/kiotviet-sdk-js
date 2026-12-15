@@ -23,18 +23,21 @@
   ],
   "_requestBody": {
     "makeInvoice": false,
+    "customer": {
+      "id": 1014597296
+    },
     "orderDetails": [
       {
-        "productId": 1029228982,
-        "productCode": "MP00026",
+        "productId": 1029229000,
+        "productCode": "MP00076",
         "quantity": 1,
-        "price": 0
+        "price": 1000
       }
     ],
-    "description": "[HL:HLTEST-1797305565688-2] thu"
+    "description": "[HL:HLTEST-1797306505958-2] thu"
   },
   "error": {
-    "kind": "unknown",
+    "kind": "bad_request",
     "httpStatus": 420,
     "endpoint": "/orders",
     "message": "Chi nhánh không tồn tại",

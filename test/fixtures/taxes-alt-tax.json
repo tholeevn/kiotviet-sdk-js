@@ -1,0 +1,121 @@
+{
+  "_http": 200,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 13,
+    "pageSize": 20,
+    "data": [
+      {
+        "id": 1,
+        "name": "VAT 0%",
+        "value": 0,
+        "type": 1,
+        "typeName": "Khấu trừ"
+      },
+      {
+        "id": 2,
+        "name": "VAT 5%",
+        "value": 5,
+        "type": 1,
+        "typeName": "Khấu trừ"
+      },
+      {
+        "id": 3,
+        "name": "VAT 8%",
+        "value": 8,
+        "type": 1,
+        "typeName": "Khấu trừ"
+      },
+      {
+        "id": 4,
+        "name": "VAT 10%",
+        "value": 10,
+        "type": 1,
+        "typeName": "Khấu trừ"
+      },
+      {
+        "id": 5,
+        "name": "KCT",
+        "type": 1,
+        "typeName": "Khấu trừ"
+      },
+      {
+        "id": 12,
+        "name": "KKKNT",
+        "type": 1,
+        "typeName": "Khấu trừ"
+      },
+      {
+        "id": 64,
+        "name": "VAT 0%, TNCN 0.5%",
+        "value": 0,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      },
+      {
+        "id": 65,
+        "name": "VAT 0%, TNCN 1.5%",
+        "value": 0,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      },
+      {
+        "id": 66,
+        "name": "VAT 0%, TNCN 2%",
+        "value": 0,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      },
+      {
+        "id": 6,
+        "name": "VAT 1%",
+        "value": 1,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      },
+      {
+        "id": 7,
+        "name": "VAT 2%",
+        "value": 2,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      },
+      {
+        "id": 8,
+        "name": "VAT 3%",
+        "value": 3,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      },
+      {
+        "id": 9,
+        "name": "VAT 5%",
+        "value": 5,
+        "type": 2,
+        "typeName": "Trực tiếp"
+      }
+    ],
+    "timestamp": "2026-12-15T10:48:24.2156406+07:00"
+  }
+}

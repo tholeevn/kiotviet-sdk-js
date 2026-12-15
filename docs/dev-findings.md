@@ -1,148 +1,168 @@
 # Phát hiện từ cửa hàng thử (dev findings)
 
-Nguồn: `scripts/capture-fixtures.ts`, chạy chỉ đọc rồi chạy ghi trên cửa hàng thử (ngày 2026-12-15). Fixture ở `test/fixtures/` đã qua `redact`. Chỉ trích tên trường, cấu trúc, mã HTTP.
+Nguồn: `scripts/capture-fixtures.ts`, hai lần chạy trên cửa hàng thử ngày 2026-12-15 (lần 2 sau khi cửa hàng được bật `AllowOrderWhenOutStock` và có tồn cho một sản phẩm). Fixture ở `test/fixtures/` đã qua `redact`; ở đây chỉ trích tên trường, cấu trúc, mã HTTP.
 
-## Tóm tắt quan trọng
+Quy ước: "đã xác minh" nghĩa là có fixture chứng minh. "Chưa xác minh" kèm giả định mà code sẽ dùng.
 
-- **Phần ghi gần như không thu được dữ liệu.** `POST /customers` bị từ chối vì thiếu chi nhánh; mọi `POST /orders` hợp lệ bị từ chối vì "đặt hàng quá số lượng cho phép" (cửa hàng thử có `AllowOrderWhenOutStock: false`; trong các sản phẩm đã lấy mẫu trong fixture (3 mục ở `products-page`/`products-modified` và `product-detail`) `onHand` là 0 và `basePrice` là 0; toàn bộ 30 sản phẩm: chưa xác minh bằng fixture, vì `products-pagesize-100.json` chỉ lưu `count`/`total`/`ms`). Hệ quả: không có đơn nào được tạo, nên không có `order-N-detail`, `order-N-invoices`, `order-N-delete`, `order-delete-again`, `order-after-delete`. Nhiều câu trả lời dưới đây là "chưa xác minh".
-- Cửa hàng thử **không có đơn đặt hàng nào** (`orders-page`: `total: 0`), nên chưa thấy mã trạng thái đơn.
-- Lỗi nghiệp vụ trả **HTTP 420**, không phải 400/422; `classifyHttpError(420)` giờ trả `bad_request`.
-- `GET /tax/detail` trả 404 trên cửa hàng này.
-- Đề xuất chạy lại sau khi (a) bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có giá > 0, (b) script gửi `branchId` khi tạo khách (đã làm trong script). Xem "Việc cần làm tiếp".
+## Tóm tắt
+
+- Lần 2 tạo được khách và đơn: `customer-create-branch-number.json`, `customer-create-org-branch-number.json`, `order-create-*.json` (5 đơn: min, customer-code, discount, delivery, longdesc), `order-N-detail/-invoices/-delete` cho N = 1, 4, 5, 7, 8, `order-delete-again.json`, `order-after-delete.json`.
+- Chưa xác minh được: thuế trên đơn (`order-create-tax.json` vẫn `skipped` vì script đọc `taxId` mà endpoint `/tax` trả `id`; đã sửa script), mã trạng thái đơn ngoài 1 và 4, mã trạng thái hoá đơn ngoài 1, hoá đơn gắn với đơn đặt hàng (mọi hoá đơn mẫu có `orderCode` rỗng), đơn vị/biến thể (không có `masterUnitId`/`masterProductId` ở các sản phẩm đã lấy mẫu), vượt hạn mức 429.
+- Điểm khác tài liệu: lỗi nghiệp vụ là HTTP 420; `branchId` của khách là số, không phải mảng; thuế ở `/tax` (không phải `/tax/detail`), trường là `id`/`name`/`typeName`; id sản phẩm bị xoá là `removedIds`; tạo khách trả `{ message, data }` còn tạo đơn trả đối tượng trực tiếp.
 
 ## 12 câu hỏi của §8
 
 ### 1. Định dạng lỗi
-Bằng chứng: `customer-create.json`, `customer-create-org.json`, `order-error-no-branch.json`, `order-error-bad-product.json`, `order-create-min.json`, `bad-token.json`, `token-error.json`.
-- Lỗi nghiệp vụ: **HTTP 420**, body `{ "responseStatus": { "errorCode": string, "message": string, "errors": [] } }`. `errorCode` đã thấy: `KvValidateException` (thiếu chi nhánh khi tạo khách), `KvValidateBranchException` (đơn thiếu `branchId`), `KvValidateOrderException` (sai `productId` và quá số lượng cho phép). `message` là tiếng Việt, đọc được.
-- Sai `productId`: 420 `KvValidateOrderException`, message nêu id hàng hoá không hợp lệ.
-- Hết tồn / không cho đặt khi hết hàng: 420 `KvValidateOrderException`, message gồm tên sản phẩm và "Đặt hàng quá số lượng cho phép".
-- Token sai (gọi API): **401**, body là chuỗi thuần (`raw` = chuỗi "Unauthorized"), có header `www-authenticate`.
-- Lấy token với secret sai: **400**, body `{ "error": "invalid_client" }` (không có `error_description`).
-- 404 (`taxes.json`): body là số `404` (JSON không phải object), nên `extractMessage` trả `null` và message là `HTTP 404`.
-- Chưa bật đặt hàng: chưa xác minh (không có cách gây ra trên cửa hàng này); giả định cũng là 420 `responseStatus`.
-- Vượt hạn mức: chưa xác minh (không bị chạm). Response 200 có các header `ratelimit`, `remaining`, `reset`, `hits` (chỉ ghi tên header, chưa có giá trị). Không thấy `retry-after` trên 200; giả định 429 mang `Retry-After` như Task 2.
+Bằng chứng: `customer-create.json`, `order-error-no-branch.json`, `order-error-bad-product.json`, `bad-token.json`, `token-error.json`, `taxes.json`, `taxes-alt-taxes.json`.
+- Lỗi nghiệp vụ: **HTTP 420**, body `{ "responseStatus": { "errorCode", "message", "errors": [] } }`. `errorCode` đã thấy: `KvValidateException` (khách thiếu chi nhánh), `KvValidateBranchException` (đơn thiếu `branchId`: "Chi nhánh không tồn tại"), `KvValidateOrderException` (sai `productId`: "Hàng hóa: 1 không hợp lệ"). Ở lần chạy 1, khi hết tồn và chưa bật đặt hàng khi hết tồn, đơn bị từ chối bằng `KvValidateOrderException` với message "Đặt hàng quá số lượng cho phép" (xem lịch sử git của fixture; file hiện tại là lần 2).
+- Token sai khi gọi API: **401**, body chuỗi thuần ("Unauthorized"), có header `www-authenticate`.
+- Lấy token với secret sai: **400**, `{ "error": "invalid_client" }`.
+- Đường dẫn không tồn tại: **404**, body là số `404`.
+- Vượt hạn mức: chưa xác minh (không chạm). Response 200 có header `ratelimit`, `remaining`, `reset`, `hits`; không có `retry-after` trên 200. Giả định 429 mang `Retry-After` như Task 2.
 
-### 2. Trường tối thiểu của `POST /orders`, `customer: { id }` hay `{ code }`
-Bằng chứng: `order-error-no-branch.json` (thiếu `branchId` bị từ chối), `order-error-bad-product.json`. Không có đơn nào thành công: `order-create-min.json`, `order-create-customer-code.json` (placeholder `skipped`).
-- Chắc chắn: `branchId` bắt buộc (thiếu thì 420 `KvValidateBranchException`).
-- Chưa xác minh: `customer: { id }` so với `{ code }`; đơn không có `customer` có được không. Giả định của code: gửi `customer: { id }` khi có id, và cho phép đơn không có khách.
-- Chưa xác minh: `purchaseDate` có bắt buộc không (script không gửi; lỗi dừng trước khi biết).
+### 2. Trường tối thiểu của `POST /orders`; `customer: { id }` hay `{ code }`
+Bằng chứng: `order-create-min.json`, `order-create-customer-code.json`, `order-error-no-branch.json`.
+- Body tối thiểu đã thành công (HTTP 200): `branchId`, `makeInvoice: false`, `customer: { id }`, `orderDetails: [{ productId, productCode, quantity, price }]`, `description`. Không gửi `purchaseDate`: server đặt giờ hiện tại.
+- Thiếu `branchId`: 420 `KvValidateBranchException`.
+- **`customer: { id }` và `customer: { code }` đều được**, cùng ra `customerId` và `customerCode`.
+- Đơn không có `customer`: chưa xác minh.
+- Response tạo đơn là **đối tượng đơn trực tiếp** (không bọc `data`); `orderDetails` là **mảng**.
 
 ### 3. `discount`, `discountRatio`, thuế, `total`
-Bằng chứng: `order-create-discount.json` (bị từ chối vì tồn), `order-create-tax.json` (`skipped`, không có taxId vì `taxes.json` là 404). **Chưa xác minh.** Giả định: `discount` ở dòng là tổng tiền giảm của cả dòng (theo tài liệu, trường `decimal?` cùng với `discountRatio` theo %); code mới gửi `discount` đơn/dòng khi người dùng đưa vào và luôn đọc lại `total` từ response. Không gửi `OrderDetailTaxs`.
-Ghi chú từ hoá đơn có sẵn (`invoices-page.json`): dòng hoá đơn có `price`, `quantity`, `discount`, `subTotal`, `invoiceDetailTaxs` (mảng, rỗng). Trong mẫu, `subTotal = price × quantity` khi `discount = 0`.
+Bằng chứng: `order-create-discount.json`, `order-5-detail.json`, `order-create-delivery.json`, `order-create-tax.json` (`skipped`).
+- Gửi dòng `discount: 1000` (giá 1000, số lượng 1) và đơn `discount: 2000`: dòng trả `discount: 1000`, `viewDiscount: 1000`, `subTotal: 0`; đơn trả `discount: 2000`, `total: -2000`. Vậy `discount` ở dòng là **số tiền (đồng) trừ vào thành tiền dòng**; `discount` ở đơn trừ tiếp vào tổng `subTotal`; **không bị chặn âm** (`total` có thể âm).
+- `discount` dòng theo đơn vị hay cả dòng: chưa xác minh (số lượng đều là 1). Giả định: cả dòng.
+- `discountRatio` (%): không thử, chưa xác minh.
+- `total` = Σ`subTotal` − `discount` đơn; **không cộng phí giao hàng** (đơn có `orderDelivery.price: 30000` vẫn `total: 1000`, `order-create-delivery.json`).
+- Thuế: chưa xác minh. Khi không gửi `OrderDetailTaxs`, dòng trả `orderDetailTaxs: []` và `total` bằng tổng thành tiền, nghĩa là KiotViet không tự cộng thuế (`ProductVATType: 0` ở `settings.json`).
+- Ở danh sách (`orders-since.json`) `orderDetails[].subTotal` luôn là 0, khác `order-N-detail.json` (đúng). **Không dùng `subTotal` ở danh sách.**
 
 ### 4. Mã trạng thái đơn
-Bằng chứng: `orders-page.json` (`total: 0`), không có `order-N-detail`. **Chưa xác minh** cho đơn. Theo tài liệu: trường `status` (int) và `statusValue` (chuỗi), không liệt kê bảng mã. Xem bảng giả định ở "Ảnh hưởng tới code".
+Bằng chứng: `order-create-min.json`, `order-1-detail.json`, `orders-since.json`, `order-after-delete.json`.
+- Đơn mới tạo: `status: 1`, `statusValue: "Phiếu tạm"`.
+- Sau `DELETE`: `status: 4`, `statusValue: "Đã hủy"` (chú ý "hủy"), có thêm `modifiedDate`.
+- Các trạng thái khác: chưa xác minh (không có đơn nào khác; `orders-page.json` `total: 0`).
 
 ### 5. Hoá đơn (chỉ đọc)
-Bằng chứng: `invoices-page.json` (5 hoá đơn, tổng 46), không có `invoices-by-order.json`, không có `order-N-invoices.json`.
-- Hình dạng: `{ total, pageSize, data: [...], timestamp }`. Mỗi hoá đơn: `id, code, purchaseDate, branchId, branchName, soldById, soldByName, customerId, customerCode, customerName, orderCode, total, totalPayment, status, statusValue, usingCod, createdDate, invoiceDetails[]`.
-- Cả 5 hoá đơn có `status: 1`, `statusValue` là "Hoàn thành". Các mã khác chưa thấy.
-- Không có hoá đơn nào gắn đơn đặt hàng: `orderCode` là chuỗi rỗng và **không có trường `orderId`** trong response (dù tài liệu có tham số lọc `orderId`). Chưa biết `GET /invoices?orderId=` cho đơn chưa có hoá đơn trả gì.
-- Không có `modifiedDate` trong các hoá đơn mẫu.
+Bằng chứng: `invoices-page.json` (5 mẫu, `total: 46`), `order-N-invoices.json`.
+- `GET /invoices?orderId=<id>` cho đơn chưa có hoá đơn: **200**, `{ total: 0, pageSize: 20, data: [], timestamp }` (`order-1-invoices.json`...).
+- Hoá đơn: `id, code, purchaseDate, branchId, branchName, soldById, soldByName, customerId, customerCode, customerName, orderCode, total, totalPayment, status, statusValue, usingCod, createdDate, invoiceDetails[]`. Cả 5 mẫu: `status: 1`, "Hoàn thành", `orderCode` rỗng. **Không có trường `orderId`** trong response.
+- Hoá đơn gắn đơn: chưa xác minh (không có mẫu). Chuẩn hoá theo tài liệu, mã lạ → `unknown`.
 
 ### 6. Múi giờ
-Bằng chứng: `branches.json`, `customers-page.json`, `invoices-page.json`, các fixture khác có trường `timestamp`.
-- Mọi giá trị thời gian là chuỗi không hậu tố múi giờ, 7 chữ số phần thập phân (`2026-12-15T08:32:13.9900000`). Riêng `timestamp` của response có hậu tố `+07:00` và là 10:32 lúc chạy.
-- Các bản ghi tạo sẵn (`createdDate` 08:30 đến 08:32 cùng ngày) sớm hơn `timestamp` khoảng 2 giờ. Nếu chuỗi không hậu tố là UTC thì 08:32 UTC = 15:32 giờ Việt Nam, tức nằm trong tương lai so với 10:32: không thể. Vậy chuỗi không phải UTC; phù hợp UTC+7 (và mọi offset từ +5 trở lên).
-- Lưu ý: hoá đơn mẫu có `purchaseDate` sớm hơn `createdDate` của khách tạo cùng đợt đúng 1 giờ (dữ liệu giả lập của cửa hàng thử); không kết luận từ đó.
-- `lastModifiedFrom` gửi dạng `YYYY-MM-DDTHH:mm:ss` giờ UTC+7 được chấp nhận (200). Chưa kiểm chứng được là nó lọc đúng múi giờ vì không có bản ghi đổi gần đây. Giữ UTC+7.
-- Bất thường của script: `_query.lastModifiedFrom` trong `products-modified.json` và `orders-since.json` hiện là `{}` (Date bị JSON hoá). Không ảnh hưởng dữ liệu, chỉ ảnh hưởng ghi chú; nên sửa script khi chạy lại (ghi chuỗi đã định dạng).
+Bằng chứng: `customer-create-branch-number.json`, `customer-update-einvoice.json`, `orders-since.json`.
+- Chuỗi thời gian thường không hậu tố, 7 chữ số thập phân. Riêng `data.createdDate` của response tạo khách có hậu tố `+07:00`, và cùng bản ghi đọc lại bằng GET là chuỗi không hậu tố cùng giờ đồng hồ: **không hậu tố = UTC+7**. `timestamp` của mọi response cũng có `+07:00`.
+- `lastModifiedFrom=2026-12-15T10:43:23` (giờ UTC+7, không hậu tố) trả về 5 đơn tạo lúc 10:48 (`orders-since.json`): server hiểu chuỗi là UTC+7.
+- Giữ `parseKvTime`/`formatKvTime`.
 
 ### 7. `lastModifiedFrom` + `includeRemoveIds` của `/products`
-Bằng chứng: `products-modified.json`.
-- Có khoá `removedIds` (mảng, rỗng) trong response, ngang hàng với `total`, `pageSize`, `data`. Tài liệu viết `removeId`; thực tế là **`removedIds`**. (Normalizer vẫn nên chấp nhận cả ba cách viết.)
-- Rỗng vì chưa xoá sản phẩm nào: chưa xác minh id bị xoá trả về trong khoảng thời gian nào, đặt hàng/đổi tồn có đổi `modifiedDate` không, mã có được dùng lại không.
-- Sản phẩm chưa từng sửa **không có `modifiedDate`** (xem `products-page.json`, `products-recent.json`: chỉ có `createdDate`). Với bản ghi thiếu `modifiedDate`, dùng `createdDate` làm mốc.
-- Với `lastModifiedFrom` 7 ngày trước, `total` là 30 (bằng tổng số sản phẩm): sản phẩm chưa sửa vẫn được trả về. Có thể bộ lọc dùng `createdDate` khi thiếu `modifiedDate`, nhưng chưa phân biệt được với việc bỏ qua bộ lọc: chưa xác minh.
-- `orderBy=modifiedDate&orderDirection=Desc` (`products-recent.json`): không lỗi (200), thứ tự khác với trang mặc định, nhưng vì không sản phẩm nào có `modifiedDate` nên chưa chứng minh được sắp xếp đúng. Chưa xác minh.
-- `pageSize=100` (`products-pagesize-100.json`): 200, `count` 30, `total` 30, 99 ms.
+Bằng chứng: `products-modified.json`, `products-recent.json`, `products-page.json`.
+- Có khoá **`removedIds`** (mảng, rỗng) ngang hàng `total`, `pageSize`, `data`. Tài liệu viết `removeId`.
+- Id bị xoá trả về trong khoảng nào, đặt hàng/đổi tồn có đổi `modifiedDate` không, mã sản phẩm dùng lại: chưa xác minh (chưa xoá sản phẩm nào).
+- Sản phẩm chưa sửa **không có `modifiedDate`** (chỉ `createdDate`). Với `lastModifiedFrom` 7 ngày trước, `total` vẫn 30. Giả định: thiếu `modifiedDate` thì dùng `createdDate`.
+- `orderBy=modifiedDate&orderDirection=Desc`: 200, nhưng id trả về tăng dần và không sản phẩm nào có `modifiedDate`, nên **chưa chứng minh được sắp xếp**. Code không dựa vào thứ tự.
+- `pageSize=100`: 200, `count` 30, `total` 30, khoảng 100 ms (`products-pagesize-100.json`).
 
 ### 8. Đơn vị tính và biến thể
-Bằng chứng: `product-detail.json`, `products-page.json`. Trong các sản phẩm đã lấy mẫu (3 mục ở `products-page`/`products-modified`/`products-recent` và `product-detail`) không có `masterUnitId` hay `masterProductId`; với toàn bộ 30 sản phẩm: chưa xác minh bằng fixture (script chỉ dùng dữ liệu trong bộ nhớ để chọn sản phẩm đầu). Mọi mẫu: `hasVariants: false`, `conversionValue: 1`, `type: 2`. **Chưa xác minh** đơn vị/biến thể có phải bản ghi riêng không. Giả định (theo tài liệu): mỗi đơn vị và mỗi biến thể là một bản ghi sản phẩm riêng, nối bằng `masterUnitId`/`masterProductId` (nullable, có thể vắng).
-Chi tiết: `GET /products/{id}` trả **đối tượng trực tiếp** (có `inventories[]` luôn kèm), không bọc `data`. `includeInventory=true` ở list thêm `inventories[]` cho từng sản phẩm.
+Bằng chứng: `product-detail.json`, `products-page.json`, `products-modified.json`. Các sản phẩm đã lấy mẫu không có `masterUnitId`/`masterProductId`, `hasVariants: false`, `conversionValue: 1`. Chưa xác minh đơn vị/biến thể có phải bản ghi riêng không; giả định theo tài liệu: bản ghi riêng nối bằng `masterUnitId`/`masterProductId`. Dòng đơn trả `isMaster: true`.
+`GET /products/{id}` trả đối tượng trực tiếp, đã kèm `inventories[]`.
 
 ### 9. `DELETE /orders/{id}` và đơn đã huỷ
-Bằng chứng: không có (`order-N-delete`, `order-delete-again`, `order-after-delete` không tạo ra vì không có đơn). **Chưa xác minh.** Giả định: DELETE đơn đã huỷ trả lỗi 420 hoặc 404, `GET /orders/{id}` sau khi huỷ trả đơn với trạng thái "Đã huỷ" (không phải 404); code xử lý cả hai (xem dưới). Danh sách `GET /orders` có thể vẫn trả đơn đã huỷ: giả định có.
+Bằng chứng: `order-1-delete.json`, `order-delete-again.json`, `order-after-delete.json`, `order-{4,5,7,8}-delete.json`.
+- `DELETE /orders/{id}?IsVoidPayment=false` → **200** `{ "message": "Xóa dữ liệu thành công" }`; thực chất là **huỷ**.
+- `DELETE` lần hai trên đơn đã huỷ → **200**, cùng message (idempotent).
+- `GET /orders/{id}` sau khi huỷ → **200**, `status: 4`, `statusValue: "Đã hủy"` (không phải 404).
+- Đơn đã huỷ còn trả ở `GET /orders` không: chưa xác minh (`orders-since` chụp trước khi huỷ). Giả định có.
 
 ### 10. `PUT /customers/{id}` và trường HĐĐT
-Bằng chứng: `customer-update-einvoice.json` là `skipped` (tạo khách thất bại). **Chưa xác minh.** Tài liệu 2.6.4 không liệt kê trường HĐĐT trong body PUT (chỉ `taxCode`). Giả định: PUT có thể bỏ qua trường HĐĐT; code vẫn gửi và đọc lại để xác nhận, và `ensureCustomer` coi thiếu trường sau khi ghi là cảnh báo.
+Bằng chứng: `customer-update-einvoice.json`, `customer-create-org-branch-number.json`. PUT với `emailEInvoice` → 200, response `{ message, data }` có `data.emailEInvoice`; `GET /customers/{id}` đọc lại cũng có. **Nhận và lưu `emailEInvoice`.** Các trường HĐĐT khác trên PUT chưa thử. Khi tạo khách tổ chức, `type`, `organization`, `taxCode`, `addressEInvoice` đều được lưu. Body PUT gồm `code`, `name`, `contactNumber` được chấp nhận.
 
 ### 11. `GET /customers?contactNumber=`
-Bằng chứng: `customers-by-phone-full.json`, `-partial.json`, `-84.json`: cả ba trả 200 và `data: []` (`total: 0`). Vì khách thử không tạo được nên không có khách khớp; **chưa xác minh** khớp chính xác hay một phần, và `84…`. Việc truy vấn không lỗi với cả ba dạng. Ghi chú: các khách có sẵn (`customers-page.json`) **không có `contactNumber`** nên không thử bằng dữ liệu có sẵn được. Giả định: khớp chính xác; code gửi `0xxxxxxxxx` và vẫn lọc lại phía client theo số chuẩn hoá.
+Bằng chứng: `customers-by-phone-full.json` (1 kết quả), `customers-by-phone-partial.json` (0), `customers-by-phone-84.json` (0). **Khớp chính xác, chỉ dạng `0…`**: 6 số cuối và dạng `84…` không khớp. Lưu ý: `_query` của file `-84` hiện số `0…` vì `redact` gộp hai dạng thành một số giả; kết quả 0 vẫn đúng. Khách có sẵn không có `contactNumber` ở response (trường rỗng bị bỏ).
 
 ### 12. Độ dài và việc sửa `description`
-Bằng chứng: `order-create-longdesc.json` (bị từ chối vì tồn, không phải vì độ dài; thông báo không nhắc tới độ dài). **Chưa xác minh** giới hạn và việc sửa. Giả định: an toàn tới 300 ký tự (không có lỗi riêng về độ dài); code giữ `[HL:<ref>] <ghi chú>` dưới 255 ký tự cho an toàn và đọc lại `description` để đối chiếu.
+Bằng chứng: `order-create-longdesc.json`, `order-8-detail.json`. Mô tả 300 ký tự được nhận và trả lại nguyên 300 ký tự (không cắt, không sửa). Giới hạn trên 300: chưa xác minh. Mô tả `[HL:…] thu` cũng trả lại nguyên văn (`order-1-detail.json`).
 
 ## Ảnh hưởng tới code
 
 ### Định dạng lỗi và `extractMessage`
-- Đọc `responseStatus.message` (đã có trong `extractMessage`), `error` (OAuth, `invalid_client`), `Message`, `message`. Cần thêm: body không phải object (chuỗi `"Unauthorized"`, số `404`) thì dùng `HTTP <status>` (đang làm đúng).
-- **Đã làm:** `classifyHttpError(420)` trả `bad_request` (quyết định: 420 là từ chối nghiệp vụ/thiết lập cửa hàng; `validation` dành cho kiểm tra đầu vào trước khi gọi API). `responseStatus.errorCode` nằm trong `raw`.
-- 401 trả chuỗi thuần; 400 ở endpoint token là `kind: 'auth'` (đã đúng).
+- `extractMessage` đọc `responseStatus.message` (đúng với 420). Body chuỗi hoặc số rơi về `HTTP <status>`.
+- `classifyHttpError(420)` → `bad_request` (đã làm). `responseStatus.errorCode` nằm trong `raw`; code có thể phân biệt `KvValidateOrderException` / `KvValidateBranchException` khi cần.
+- 401 body chuỗi → `auth`; token 400 `invalid_client` → `auth`; 404 body số → `not_found`.
 
 ### Múi giờ
-Không cần đổi `parseKvTime`/`formatKvTime`: giữ UTC+7 cho chuỗi không hậu tố, 7 chữ số thập phân vẫn đọc được. Bản ghi thiếu `modifiedDate`: dùng `createdDate`.
+Không đổi `src/time.ts`. Chuỗi không hậu tố = UTC+7 (có chứng cứ); phần thập phân 7 chữ số vẫn đọc được. Bản ghi thiếu `modifiedDate` dùng `createdDate`.
 
-### Bảng trạng thái đơn → `OrderStage` (giả định, chưa xác minh)
-Cửa hàng thử không có đơn nào, nên chuẩn hoá theo `statusValue` (chữ) trước, rồi mã số; mã lạ thành `unknown`.
-| `status` (giả định theo tài liệu KiotViet) | `statusValue` | `OrderStage` |
-|---|---|---|
-| 1 | Phiếu tạm | `pending` |
-| 2 | Đã xác nhận | `confirmed` |
-| 3 | Đang giao hàng | `delivering` |
-| 4 | Hoàn thành | `completed` |
-| 5 | Đã huỷ | `cancelled` |
-| khác | khác | `unknown` |
-Phải kiểm chứng lại bằng một đơn thật trên cửa hàng thử sau lần chạy lại.
+### Bảng trạng thái đơn → `OrderStage`
+Chỉ hai mã đã xác minh. Chuẩn hoá theo `statusValue` trước rồi `status`; mã lạ → `unknown` (không đoán số).
+| `status` | `statusValue` | `OrderStage` | Chứng cứ |
+|---|---|---|---|
+| 1 | Phiếu tạm | `pending` | đã xác minh (`order-create-min.json`) |
+| 4 | Đã hủy | `cancelled` | đã xác minh (`order-after-delete.json`) |
+| ? | Đã xác nhận | `confirmed` | chưa xác minh, chỉ theo chữ |
+| ? | Đang giao hàng | `delivering` | chưa xác minh, chỉ theo chữ |
+| ? | Hoàn thành | `completed` | chưa xác minh, chỉ theo chữ |
+| khác | khác | `unknown` | |
+
+Bảng giả định ở bản nháp trước (4 = hoàn thành, 5 = huỷ) là **sai**: 4 là huỷ.
 
 ### Bảng trạng thái hoá đơn → `InvoiceStage`
-Đã thấy: `status: 1` + `statusValue` "Hoàn thành" (`invoices-page.json`, cả 5 mẫu) → `completed`. Giả định: 2 (Đã huỷ) → `cancelled`, 3 (Đang xử lý) → `processing`, 5 (Không giao được) → `failed`; mã khác → `unknown`.
+Chỉ `status: 1` + "Hoàn thành" → `completed` đã xác minh (`invoices-page.json`). Các mã khác chưa xác minh: giữ bảng theo tài liệu, chuẩn hoá theo `statusValue` ("Đã hủy" → `cancelled`, "Đang xử lý" → `processing`), mã lạ → `unknown`.
 
 ### `customer: { id }` hay `{ code }`
-Chưa xác minh; code gửi `{ id }` khi có id.
+Cả hai chạy. Gửi `{ id }` khi có id, nếu không thì `{ code }`.
 
-### Nghĩa `discount` ở dòng
-Chưa xác minh (xem câu 3). Giả định: tổng tiền giảm của cả dòng; đọc lại `total` từ response, không tự tính.
+### Nghĩa `discount` ở dòng và `total`
+`discount` ở dòng và đơn là số tiền (đồng). `total` = Σ`subTotal` − `discount` đơn, không gồm phí giao hàng, có thể âm. Code chỉ gửi `discount` khi người dùng đưa vào, chặn giá trị âm phía client, và đọc `total` từ response (không tự tính). Không dùng `subTotal` ở danh sách. Chưa xác minh `discount` dòng khi số lượng > 1.
 
 ### `OrderDetailTaxs`
-Chưa xác minh; **không gửi**. `GET /tax/detail` trả 404 trên cửa hàng này nên cũng không có `taxId` để thử.
+Không gửi (không cần; dòng trả `orderDetailTaxs: []`). Chưa xác minh hành vi khi gửi.
 
-### Trường COD
-Hoá đơn có `usingCod` (boolean, xem `invoices-page.json`); đơn đặt hàng chưa thấy, tài liệu có `usingCod` ở đơn. Không có trường số tiền COD riêng. **Bỏ `delivery.codAmount` khỏi `CreateOrderInput`** theo quy tắc của brief (không có trường COD tiền rõ ràng); vẫn đọc `usingCod`.
+### COD
+`usingCod` (boolean) có ở đơn và hoá đơn; đơn có `orderDelivery` thì `usingCod: true` (`order-create-delivery.json`). Không có trường số tiền COD. **Bỏ `delivery.codAmount` khỏi `CreateOrderInput`**; đọc `usingCod` và phí giao ở `orderDelivery.price`.
 
 ### `PUT /customers` và HĐĐT
-Chưa xác minh (xem câu 10).
+Nhận `emailEInvoice` (đã xác minh). Code đọc lại sau khi ghi để xác nhận các trường HĐĐT khác (chưa xác minh từng trường).
 
-### `contactNumber`: chính xác hay một phần
-Chưa xác minh (xem câu 11). Code lọc lại phía client.
+### `contactNumber`
+Khớp chính xác, chỉ dạng `0…`. Code gửi `0xxxxxxxxx`, không tìm theo 6 số cuối hay `84…`.
 
 ### Độ dài `description`
-Chưa xác minh (xem câu 12).
+300 ký tự được giữ nguyên. Code giữ `[HL:<ref>] <ghi chú>` và giới hạn phía client ở mức an toàn (chưa thử trên 300).
 
 ### `orderBy=modifiedDate`
-Được chấp nhận (200) nhưng chưa chứng minh sắp xếp đúng. Code không phụ thuộc vào thứ tự.
+Được chấp nhận nhưng không chứng minh được thứ tự; code không phụ thuộc thứ tự.
 
 ### `removeId`
-Khoá thực tế là `removedIds` (mảng). Chuẩn hoá `removeId`/`removeIds`/`removedIds` như đã định.
+Khoá thật là `removedIds`. Normalizer chấp nhận `removeId`/`removeIds`/`removedIds`.
 
 ### Đơn đã xoá
-Chưa xác minh. Code coi cả 404 lẫn trạng thái huỷ là "đã huỷ"; DELETE lần hai không được coi là lỗi nghiêm trọng.
+`DELETE` là huỷ (200), lặp lại cũng 200; `GET` sau đó 200 với `status: 4`. `cancelOrder` coi lần hai là thành công và xác nhận bằng `GET`.
 
 ### Bao bì response
-- **List**: `{ total, pageSize, data: [...], timestamp }`. `/products` với `includeRemoveIds` thêm `removedIds`. Không có `currentItem` trong response. `/settings` trả đối tượng phẳng, không có `data`.
-- **Detail** (`GET /products/{id}`): đối tượng trực tiếp, không bọc.
-- **Create** (`POST /orders`, `POST /customers`): chưa thấy thành công; code đọc `id` ở gốc hoặc trong `data` (đang làm đúng trong script).
-- Tên trường đa dạng chữ hoa/thường: `settings` dùng PascalCase (`AllowOrderWhenOutStock`...), phần còn lại camelCase.
-- Bản ghi đã sửa có `modifiedDate`; chưa sửa thì chỉ có `createdDate`.
+- Danh sách: `{ total, pageSize, data: [...], timestamp }`; `/products` với `includeRemoveIds` thêm `removedIds`.
+- Chi tiết `GET /orders/{id}`, `/customers/{id}`, `/products/{id}`: đối tượng trực tiếp.
+- Tạo **đơn**: đối tượng trực tiếp. Tạo/sửa **khách**: `{ message: "Cập nhật dữ liệu thành công", data: {…} }` (đọc `data`). Code đọc `id` ở gốc hoặc trong `data`.
+- `orderDetails` là mảng; request dùng `OrderDetailTaxs`, response dùng `orderDetailTaxs`.
+- `GET /settings`: đối tượng phẳng PascalCase, không có `data`.
+
+### `branchId` của khách
+Tài liệu ghi `int[]` nhưng **số đơn thuần mới được** (`customer-create-branch-number.json`); mảng bị từ chối 420 "Bạn chưa nhập chi nhánh" (`customer-create.json`). Code gửi `branchId` là số.
+
+### Đường dẫn thuế
+`GET /tax` → 200 (`taxes-alt-tax.json`): `{ total, pageSize, data: [{ id, name, value?, type, typeName }] }` (`value` vắng ở KCT/KKKNT). `GET /tax/detail` (theo tài liệu) và `GET /taxes` → 404. Dùng `/tax`, trường là `id` (không phải `taxId`).
 
 ### Token
-- Lỗi token (`token-error.json`): 400, `{ "error": "invalid_client" }`, `kind: 'auth'`.
-- Token sai khi gọi API (`bad-token.json`): 401, thân là chuỗi, có header `www-authenticate`, `kind: 'auth'`.
+Lỗi token: 400 `{ "error": "invalid_client" }` → `auth`. Token sai khi gọi API: 401, body chuỗi → `auth`.
 
-## Việc cần làm tiếp
-1. Chạy lại phần ghi sau khi bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có `basePrice` > 0 ở chi nhánh đầu. Script đã được sửa: gửi `branchId` dạng mảng rồi gửi lại dạng số nếu vẫn 420 về chi nhánh, chọn sản phẩm có tồn và giá (ghi `product-pick.json`), ghi `lastModifiedFrom` trong `_query` dạng chuỗi.
-2. Đọc `taxes-alt-taxes.json` và `taxes-alt-tax.json` (script đã thử `/taxes` và `/tax`) để chọn đường dẫn thuế đúng.
-3. Sau khi chạy lại, cập nhật các mục "chưa xác minh" và hai bảng trạng thái.
+### Khác biệt so với tài liệu (tên, chữ hoa/thường)
+- `removedIds` (tài liệu `removeId`).
+- Thuế: `/tax` với `id` (tài liệu `/tax/detail` với `taxId`).
+- `OrderDetailTaxs` ở request, `orderDetailTaxs` ở response.
+- `branchId` của khách là số (tài liệu mảng).
+- Response đơn có `SaleChannelId`, `PriceBookId`, `SaleChannelName`, `SaleChannel` (PascalCase); `settings` PascalCase.
+
+## Việc còn lại
+1. Chạy lại để có `order-create-tax.json` (script đã đọc `id`).
+2. Tìm mẫu trạng thái đơn khác (xác nhận, đang giao, hoàn thành) và hoá đơn gắn đơn nếu cần chuẩn hoá thêm.
+3. Thử `discount` dòng với số lượng > 1 và `discountRatio`.
