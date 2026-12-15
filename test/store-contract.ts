@@ -104,6 +104,16 @@ export function storeContract(name: string, make: () => Promise<Made>): void {
       expect(await store.upsert('products', [prod({ name: 'Goc' })])).toEqual({ inserted: 0, updated: 1, skippedStale: 0 });
     });
 
+    it('stale write on an undated row leaves the hash unchanged', async () => {
+      const { store } = await setup();
+      const b = (name: string, dated: boolean) =>
+        branch(4, 'r1', { branchName: name, ...(dated ? {} : { modifiedDate: undefined, createdDate: undefined }) });
+      await store.upsert('branches', [b('Goc', false)]);
+      expect((await store.upsert('branches', [b('Goc', false)])).skippedStale).toBe(1);
+      await store.upsert('branches', [b('Goc', false)]);
+      expect(await store.upsert('branches', [b('Goc', false)])).toEqual({ inserted: 0, updated: 0, skippedStale: 1 });
+    });
+
     it('restore overwrites data with the incoming row', async () => {
       const { store, rows } = await setup();
       const inv = (branchId: number) => ({ productId: 1001, branchId, branchName: 'x', cost: 1, onHand: 1, reserved: 0 });
@@ -134,8 +144,11 @@ export function storeContract(name: string, make: () => Promise<Made>): void {
     it('withLock rejects concurrent entry from outside while held, then runs after release', async () => {
       const { store } = await setup();
       let release!: () => void;
+      let enter!: () => void;
       const gate = new Promise<void>((r) => (release = r));
-      const outer = store.withLock('r1', 'products', async () => { await gate; return 'done'; });
+      const entered = new Promise<void>((r) => (enter = r));
+      const outer = store.withLock('r1', 'products', async () => { enter(); await gate; return 'done'; });
+      await entered;
       expect(await store.withLock('r1', 'products', async () => 'x')).toBeNull();
       release();
       expect(await outer).toBe('done');

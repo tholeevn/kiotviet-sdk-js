@@ -17,8 +17,10 @@ function modifiedOf(rec: unknown): Date | null {
 }
 
 function invKey(rec: unknown): string {
-  const inv = (rec as { inventories?: { branchId: number }[] }).inventories ?? [];
-  return JSON.stringify([...inv].sort((a, b) => a.branchId - b.branchId));
+  const inv = (rec as { inventories?: { branchId: number; onHand: number; reserved: number; cost: number | null }[] }).inventories ?? [];
+  return JSON.stringify(
+    [...inv].sort((a, b) => a.branchId - b.branchId).map((i) => [i.branchId, i.onHand, i.reserved, i.cost]),
+  );
 }
 
 function present(e: Entry): ResourceRecord[Resource] {
