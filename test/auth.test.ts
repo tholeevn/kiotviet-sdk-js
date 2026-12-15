@@ -38,6 +38,18 @@ describe('fetchAccessToken', () => {
     expect(e.kind).toBe('auth');
   });
 
+  it('lỗi đọc body -> network', async () => {
+    const fetchStub = (async () => ({
+      ok: true,
+      status: 200,
+      text: () => Promise.reject(new DOMException('timed out CS-long-secret', 'TimeoutError')),
+    })) as unknown as typeof fetch;
+    const e = await fetchAccessToken({ ...base, clientSecret: 'CS-long-secret', fetch: fetchStub }).catch((x) => x);
+    expect(e).toBeInstanceOf(KiotVietError);
+    expect(e.kind).toBe('network');
+    expect(JSON.stringify({ m: e.message, ep: e.endpoint, raw: e.raw })).not.toContain('CS-long');
+  });
+
   it('lỗi mạng -> network', async () => {
     const f = fakeFetch([{ throws: new Error('boom CS-long-secret') }]);
     const e = await fetchAccessToken({ ...base, clientSecret: 'CS-long-secret', fetch: f.fetch }).catch((x) => x);

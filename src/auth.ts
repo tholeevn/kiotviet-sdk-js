@@ -48,6 +48,7 @@ export async function fetchAccessToken(o: TokenOptions): Promise<CachedToken> {
   });
 
   let res: Response;
+  let text: string;
   try {
     res = await doFetch(url, {
       method: 'POST',
@@ -55,12 +56,12 @@ export async function fetchAccessToken(o: TokenOptions): Promise<CachedToken> {
       body: form.toString(),
       signal: AbortSignal.timeout(o.timeoutMs ?? 30_000),
     });
+    text = await res.text();
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err);
     throw new KiotVietError(`token request failed: ${scrub(m, secrets)}`, { kind: 'network', endpoint: url });
   }
 
-  const text = await res.text();
   let body: unknown = null;
   try {
     body = JSON.parse(text);
