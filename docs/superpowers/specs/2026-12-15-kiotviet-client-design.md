@@ -118,7 +118,7 @@ Nếu sau này cần báo cáo theo khách KiotViet, thêm resource `customers` 
 
 ### 7.1 Hình thức package
 
-- `exports`: `.` (client, đồng bộ, chuẩn hoá, kiểu, `KiotVietStore`, `createMemoryStore`) và `./postgres` (`createPostgresStore`, `kiotvietSchemaSql`). `pg` chỉ là dev dependency để lấy kiểu.
+- `exports`: `.` (client, đồng bộ, chuẩn hoá, kiểu, `KiotVietStore`, `createMemoryStore`) và `./postgres` (`createPostgresStore`, `kiotvietMigrations`, `kiotvietMigration`). `pg` chỉ là dev dependency để lấy kiểu.
 - Mọi kiểu công khai dùng tên tiếng Anh camelCase của package; tiền là **số nguyên đồng** (KiotViet trả `decimal` → làm tròn tới đồng; nếu gặp phần lẻ khác 0 thì giữ `raw` và ghi cảnh báo vào kết quả, không ném lỗi); thời gian là `Date`.
 
 ### 7.2 Client và token
@@ -310,7 +310,7 @@ type SyncState = { retailer; resource; cursorAt: Date | null; lastRunAt; lastSuc
 
 ### 7.8 Bản Postgres (`@hl/kiotviet/postgres`)
 
-- Export `kiotvietSchemaSql.up` / `.down`; app tự chạy trong migration của nó (giống pancake §7.5). Đổi schema sau này bằng các bản SQL nối tiếp.
+- Export danh sách migration đánh số `kiotvietMigrations` (`{ id, up, down }`, bắt đầu `0001_initial`) và `kiotvietMigration(id)`; app chạy từng bản trong migration của nó, mỗi file migration của app trỏ một id. Bản đã phát hành không sửa (test chốt hash); đổi schema bằng bản đánh số tiếp theo.
 
 | Bảng | Khoá | Cột chính |
 |---|---|---|

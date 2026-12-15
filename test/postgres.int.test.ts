@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPostgresStore, kiotvietSchemaSql } from '../src/postgres/index.js';
+import { createPostgresStore, kiotvietMigrations } from '../src/postgres/index.js';
 import type { PgPoolLike } from '../src/postgres/index.js';
 import { normalizeBranch, normalizeProduct } from '../src/normalize/catalog.js';
 import type { KiotVietBranch, KiotVietProduct, Resource } from '../src/types.js';
@@ -22,7 +22,7 @@ describe.skipIf(!url)('postgres store (integration)', () => {
     const c = await admin.connect();
     try {
       await c.query(`SET search_path TO "${schema}"`);
-      await c.query(kiotvietSchemaSql.up);
+      for (const m of kiotvietMigrations) await c.query(m.up);
     } finally {
       c.release();
     }
@@ -118,5 +118,35 @@ describe.skipIf(!url)('postgres store (integration)', () => {
     const b: KiotVietBranch = normalizeBranch({ id: 3, branchName: 'X' }, { retailer: 'r1' });
     await store.upsert('branches', [b]);
     expect(((await rows('branches', 'r1')) as KiotVietBranch[])[0]?.id).toBe(3);
+  });
+});
+
+describe.skipIf(!url)('kiotvietMigrations (integration)', () => {
+  it('up in order then down in reverse leaves no kiotviet_ tables; up again succeeds', async () => {
+    const { Pool } = createRequire(import.meta.url)('pg') as typeof import('pg');
+    const admin = new Pool({ connectionString: url, max: 1 });
+    const schema = `kv_mig_${Date.now()}`;
+    const c = await admin.connect();
+    const tables = async () =>
+      (
+        await c.query(
+          `SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'kiotviet\\_%' ORDER BY 1`,
+          [schema],
+        )
+      ).rows.map((r: { table_name: string }) => r.table_name);
+    try {
+      await c.query(`CREATE SCHEMA "${schema}"`);
+      await c.query(`SET search_path TO "${schema}"`);
+      for (const m of kiotvietMigrations) await c.query(m.up);
+      expect((await tables()).length).toBe(7);
+      for (const m of [...kiotvietMigrations].reverse()) await c.query(m.down);
+      expect(await tables()).toEqual([]);
+      for (const m of kiotvietMigrations) await c.query(m.up);
+      expect((await tables()).length).toBe(7);
+    } finally {
+      await c.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      c.release();
+      await admin.end();
+    }
   });
 });

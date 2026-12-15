@@ -22,7 +22,9 @@ describe('public exports', () => {
 
   it('postgres subpath', () => {
     expect(typeof pg.createPostgresStore).toBe('function');
-    expect(typeof pg.kiotvietSchemaSql.up).toBe('string');
+    expect(pg.kiotvietMigrations.map((m) => m.id)).toContain('0001_initial');
+    expect(typeof pg.kiotvietMigration('0001_initial').up).toBe('string');
+    expect((pg as Record<string, unknown>).kiotvietSchemaSql).toBeUndefined();
     expect((pg as Record<string, unknown>).lockKey).toBeUndefined();
   });
 });
