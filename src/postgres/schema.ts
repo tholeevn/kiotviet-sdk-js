@@ -16,7 +16,7 @@ CREATE TABLE kiotviet_products (
   has_variants boolean NOT NULL DEFAULT false,
   allows_sale boolean NOT NULL DEFAULT true,
   is_active boolean,
-  product_type text NOT NULL DEFAULT 'unknown',
+  product_type text,
   base_price bigint NOT NULL DEFAULT 0,
   tax_rate numeric,
   weight numeric,

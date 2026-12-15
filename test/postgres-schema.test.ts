@@ -65,4 +65,9 @@ describe('kiotvietSchemaSql', () => {
       expect(sql).not.toMatch(/CREATE EXTENSION/i);
     }
   });
+
+  it('product_type is nullable with no default', () => {
+    expect(kiotvietSchemaSql.up).toMatch(/product_type text,/);
+    expect(kiotvietSchemaSql.up).not.toContain("DEFAULT 'unknown'");
+  });
 });
