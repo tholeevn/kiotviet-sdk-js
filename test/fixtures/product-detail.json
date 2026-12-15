@@ -1,0 +1,58 @@
+{
+  "_http": 200,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "createdDate": "2026-12-15T08:32:12.6900000",
+    "masterCode": "",
+    "id": 1029228982,
+    "retailerId": 501256698,
+    "code": "MP00026",
+    "barCode": "8809557517892",
+    "name": "Aprilskin Magic Snow Cushion New #21",
+    "fullName": "Aprilskin Magic Snow Cushion New #21",
+    "categoryId": 1000336521,
+    "categoryName": "Phấn nước - Cushion",
+    "allowsSale": true,
+    "type": 2,
+    "hasVariants": false,
+    "basePrice": 0,
+    "conversionValue": 1,
+    "isActive": true,
+    "inventories": [
+      {
+        "productId": 1029228982,
+        "branchId": 1000022586,
+        "branchName": "Chi nhánh trung tâm",
+        "cost": 0,
+        "onHand": 0,
+        "reserved": 0,
+        "actualReserved": 0,
+        "minQuantity": 0,
+        "maxQuantity": 0,
+        "isActive": true,
+        "onOrder": 0
+      }
+    ]
+  }
+}

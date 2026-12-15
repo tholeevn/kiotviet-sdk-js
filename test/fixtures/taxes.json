@@ -1,0 +1,19 @@
+{
+  "_http": 404,
+  "_query": null,
+  "_headers": [
+    "cache-control",
+    "content-length",
+    "content-type",
+    "date",
+    "strict-transport-security",
+    "vary"
+  ],
+  "error": {
+    "kind": "not_found",
+    "httpStatus": 404,
+    "endpoint": "/tax/detail",
+    "message": "HTTP 404",
+    "raw": 404
+  }
+}

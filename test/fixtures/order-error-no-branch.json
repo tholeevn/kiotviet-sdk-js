@@ -1,0 +1,49 @@
+{
+  "_http": 420,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "_requestBody": {
+    "makeInvoice": false,
+    "orderDetails": [
+      {
+        "productId": 1029228982,
+        "productCode": "MP00026",
+        "quantity": 1,
+        "price": 0
+      }
+    ],
+    "description": "[HL:HLTEST-1797305565688-2] thu"
+  },
+  "error": {
+    "kind": "unknown",
+    "httpStatus": 420,
+    "endpoint": "/orders",
+    "message": "Chi nhánh không tồn tại",
+    "raw": {
+      "responseStatus": {
+        "errorCode": "KvValidateBranchException",
+        "message": "Chi nhánh không tồn tại",
+        "errors": []
+      }
+    }
+  }
+}

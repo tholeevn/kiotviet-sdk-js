@@ -1,0 +1,42 @@
+{
+  "_http": 420,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "_requestBody": {
+    "code": "HLTEST-C-1797305565688",
+    "name": "<redacted>",
+    "contactNumber": "0900000002"
+  },
+  "error": {
+    "kind": "unknown",
+    "httpStatus": 420,
+    "endpoint": "/customers",
+    "message": "Bạn chưa nhập chi nhánh",
+    "raw": {
+      "responseStatus": {
+        "errorCode": "KvValidateException",
+        "message": "Bạn chưa nhập chi nhánh",
+        "errors": []
+      }
+    }
+  }
+}

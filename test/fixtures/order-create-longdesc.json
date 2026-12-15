@@ -1,0 +1,50 @@
+{
+  "_http": 420,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "_requestBody": {
+    "branchId": 1000022586,
+    "makeInvoice": false,
+    "orderDetails": [
+      {
+        "productId": 1029228982,
+        "productCode": "MP00026",
+        "quantity": 1,
+        "price": 0
+      }
+    ],
+    "description": "[HL:HLTEST-1797305565688-8] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "error": {
+    "kind": "unknown",
+    "httpStatus": 420,
+    "endpoint": "/orders",
+    "message": "Aprilskin Magic Snow Cushion New #21: Đặt hàng quá số lượng cho phép",
+    "raw": {
+      "responseStatus": {
+        "errorCode": "KvValidateOrderException",
+        "message": "Aprilskin Magic Snow Cushion New #21: Đặt hàng quá số lượng cho phép",
+        "errors": []
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "_http": 200,
+  "_query": {
+    "lastModifiedFrom": {},
+    "pageSize": 50
+  },
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 0,
+    "pageSize": 50,
+    "data": [],
+    "timestamp": "2026-12-15T10:32:46.8061998+07:00"
+  }
+}

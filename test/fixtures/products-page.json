@@ -1,0 +1,137 @@
+{
+  "_http": 200,
+  "_query": {
+    "pageSize": 3,
+    "includeInventory": true
+  },
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 30,
+    "pageSize": 3,
+    "data": [
+      {
+        "createdDate": "2026-12-15T08:32:12.6900000",
+        "id": 1029228982,
+        "retailerId": 501256698,
+        "code": "MP00026",
+        "barCode": "8809557517892",
+        "name": "Aprilskin Magic Snow Cushion New #21",
+        "fullName": "Aprilskin Magic Snow Cushion New #21",
+        "categoryId": 1000336521,
+        "categoryName": "Phấn nước - Cushion",
+        "allowsSale": true,
+        "type": 2,
+        "hasVariants": false,
+        "basePrice": 0,
+        "conversionValue": 1,
+        "isActive": true,
+        "inventories": [
+          {
+            "productId": 1029228982,
+            "productCode": "MP00026",
+            "productName": "Aprilskin Magic Snow Cushion New #21",
+            "branchId": 1000022586,
+            "branchName": "Chi nhánh trung tâm",
+            "cost": 0,
+            "onHand": 0,
+            "reserved": 0,
+            "actualReserved": 0,
+            "minQuantity": 0,
+            "maxQuantity": 0,
+            "isActive": true,
+            "onOrder": 0
+          }
+        ]
+      },
+      {
+        "createdDate": "2026-12-15T08:32:12.5600000",
+        "id": 1029228977,
+        "retailerId": 501256698,
+        "code": "MP00003",
+        "barCode": "6085010044712",
+        "name": "Armaf Club De Nuit Intense For Man Edt 105ml",
+        "fullName": "Armaf Club De Nuit Intense For Man Edt 105ml",
+        "categoryId": 1000336516,
+        "categoryName": "Nước hoa, body mist nam",
+        "allowsSale": true,
+        "type": 2,
+        "hasVariants": false,
+        "basePrice": 0,
+        "conversionValue": 1,
+        "isActive": true,
+        "inventories": [
+          {
+            "productId": 1029228977,
+            "productCode": "MP00003",
+            "productName": "Armaf Club De Nuit Intense For Man Edt 105ml",
+            "branchId": 1000022586,
+            "branchName": "Chi nhánh trung tâm",
+            "cost": 0,
+            "onHand": 0,
+            "reserved": 0,
+            "actualReserved": 0,
+            "minQuantity": 0,
+            "maxQuantity": 0,
+            "isActive": true,
+            "onOrder": 0
+          }
+        ]
+      },
+      {
+        "createdDate": "2026-12-15T08:32:12.8070000",
+        "id": 1029228986,
+        "retailerId": 501256698,
+        "code": "MP00045",
+        "barCode": "3605973012547",
+        "name": "Armani Glow Blush And Cheek Tint Giftset Limited",
+        "fullName": "Armani Glow Blush And Cheek Tint Giftset Limited",
+        "categoryId": 1000336523,
+        "categoryName": "Phấn má",
+        "allowsSale": true,
+        "type": 2,
+        "hasVariants": false,
+        "basePrice": 0,
+        "conversionValue": 1,
+        "isActive": true,
+        "inventories": [
+          {
+            "productId": 1029228986,
+            "productCode": "MP00045",
+            "productName": "Armani Glow Blush And Cheek Tint Giftset Limited",
+            "branchId": 1000022586,
+            "branchName": "Chi nhánh trung tâm",
+            "cost": 0,
+            "onHand": 0,
+            "reserved": 0,
+            "actualReserved": 0,
+            "minQuantity": 0,
+            "maxQuantity": 0,
+            "isActive": true,
+            "onOrder": 0
+          }
+        ]
+      }
+    ],
+    "timestamp": "2026-12-15T10:32:44.5260450+07:00"
+  }
+}

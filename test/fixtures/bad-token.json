@@ -1,0 +1,24 @@
+{
+  "_http": 401,
+  "_query": {
+    "pageSize": 1
+  },
+  "_headers": [
+    "cache-control",
+    "content-length",
+    "content-type",
+    "date",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary",
+    "www-authenticate"
+  ],
+  "error": {
+    "kind": "auth",
+    "httpStatus": 401,
+    "endpoint": "/products",
+    "message": "HTTP 401",
+    "raw": "Unauthorized"
+  }
+}

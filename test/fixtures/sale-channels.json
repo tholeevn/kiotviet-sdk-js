@@ -1,0 +1,46 @@
+{
+  "_http": 200,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 2,
+    "pageSize": 20,
+    "data": [
+      {
+        "id": 0,
+        "name": "Bán trực tiếp",
+        "isActive": true,
+        "img": "fas fa-shopping-basket",
+        "isNotDelete": true
+      },
+      {
+        "id": 1000028291,
+        "name": "Khác",
+        "isActive": true,
+        "img": "fas fa-shopping-cart",
+        "isNotDelete": true
+      }
+    ],
+    "timestamp": "2026-12-15T10:32:44.3680401+07:00"
+  }
+}

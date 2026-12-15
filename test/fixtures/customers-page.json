@@ -1,0 +1,76 @@
+{
+  "_http": 200,
+  "_query": {
+    "pageSize": 3
+  },
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 5,
+    "pageSize": 3,
+    "data": [
+      {
+        "id": 1014593349,
+        "code": "KH000004",
+        "name": "<redacted>",
+        "retailerId": 501256698,
+        "branchId": 1000022586,
+        "locationName": "",
+        "wardName": "",
+        "modifiedDate": "2026-12-15T08:32:13.9900000",
+        "createdDate": "2026-12-15T08:32:13.9900000",
+        "type": 0,
+        "debt": 0,
+        "rewardPoint": 0
+      },
+      {
+        "id": 1014593348,
+        "code": "KH000003",
+        "name": "<redacted>",
+        "retailerId": 501256698,
+        "branchId": 1000022586,
+        "locationName": "",
+        "wardName": "",
+        "modifiedDate": "2026-12-15T08:32:13.9900000",
+        "createdDate": "2026-12-15T08:32:13.9900000",
+        "type": 0,
+        "debt": 0,
+        "rewardPoint": 0
+      },
+      {
+        "id": 1014593347,
+        "code": "KH000002",
+        "name": "<redacted>",
+        "retailerId": 501256698,
+        "branchId": 1000022586,
+        "locationName": "",
+        "wardName": "",
+        "modifiedDate": "2026-12-15T08:32:13.9900000",
+        "createdDate": "2026-12-15T08:32:13.9900000",
+        "type": 0,
+        "debt": 0,
+        "rewardPoint": 0
+      }
+    ],
+    "timestamp": "2026-12-15T10:32:45.0381183+07:00"
+  }
+}
