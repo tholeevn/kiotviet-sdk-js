@@ -60,6 +60,17 @@ function errorBody(e: unknown): Rec {
   return { kind: 'unknown', message: e instanceof Error ? e.message : String(e) };
 }
 
+/** Customer fixtures: blank every `name` key at any depth, whatever other fields the object has. */
+function redactAllNames(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(redactAllNames);
+  if (v && typeof v === 'object') {
+    const out: Rec = {};
+    for (const [k, val] of Object.entries(v)) out[k] = k.toLowerCase() === 'name' && val ? '<redacted>' : redactAllNames(val);
+    return out;
+  }
+  return v;
+}
+
 function badTokenProvider(): TokenProvider {
   return { getToken: async () => 'invalid', invalidate: () => undefined, secrets: () => [] };
 }
@@ -75,7 +86,8 @@ async function main(): Promise<void> {
   mkdirSync(FIXTURE_DIR, { recursive: true });
   const written: string[] = [];
   const save = (name: string, content: unknown): void => {
-    writeFileSync(join(FIXTURE_DIR, `${name}.json`), JSON.stringify(redact(content), null, 2) + '\n');
+    const c = /^customers?-/.test(name) ? redactAllNames(content) : content;
+    writeFileSync(join(FIXTURE_DIR, `${name}.json`), JSON.stringify(redact(c), null, 2) + '\n');
     written.push(`${name}.json`);
   };
 
@@ -85,6 +97,8 @@ async function main(): Promise<void> {
 
   /** Runs one call and builds its fixture (errors are content, never thrown). Does not save. */
   async function run(query: Query | undefined, call: () => Promise<unknown>, reqBody?: unknown): Promise<Out> {
+    rec.last.status = null;
+    rec.last.headers = [];
     let ok = true;
     let body: unknown;
     let error: Rec | undefined;
@@ -95,7 +109,7 @@ async function main(): Promise<void> {
       error = errorBody(e);
     }
     const fixture: Rec = {
-      _http: rec.last.status ?? error?.httpStatus ?? null,
+      _http: error ? (error.httpStatus ?? null) : rec.last.status,
       _query: query ?? null,
       _headers: [...rec.last.headers],
     };
@@ -213,6 +227,8 @@ async function main(): Promise<void> {
           const up = await run(undefined, () => http.put(`/customers/${custId}`, upBody), upBody);
           const after = await run(undefined, () => http.get(`/customers/${custId}`));
           save('customer-update-einvoice', { update: up.fixture, get: after.fixture });
+        } else {
+          save('customer-update-einvoice', { skipped: 'customer-create did not return an id' });
         }
         const phoneVariants: Array<[string, string]> = [
           ['full', phone],
@@ -236,10 +252,16 @@ async function main(): Promise<void> {
         delete noBranch.branchId;
         variants.push([2, 'order-error-no-branch', noBranch]);
         variants.push([3, 'order-error-bad-product', { ...base(3), orderDetails: [{ ...line, productId: 1, productCode: undefined }] }]);
-        if (prod.code) variants.push([4, 'order-create-customer-code', { ...base(4), customer: { code: cBody.code } }]);
+        if (custId !== undefined) {
+          variants.push([4, 'order-create-customer-code', { ...base(4), customer: { code: cBody.code } }]);
+        } else {
+          save('order-create-customer-code', { skipped: 'customer-create did not return an id, so no customer code is available' });
+        }
         variants.push([5, 'order-create-discount', { ...base(5), discount: 2000, orderDetails: [{ ...line, discount: 1000 }] }]);
         if (typeof tax === 'number') {
           variants.push([6, 'order-create-tax', { ...base(6), orderDetails: [{ ...line, OrderDetailTaxs: [{ taxId: tax }] }] }]);
+        } else {
+          save('order-create-tax', { skipped: 'taxes fixture had no taxId' });
         }
         variants.push([
           7,

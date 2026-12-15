@@ -131,4 +131,20 @@ describe('redact', () => {
     expect(out.data[0].customer.contactNumber).toMatch(/^09000000\d\d$/);
     expect(out.data[0].customer.email).toBeNull();
   });
+
+  it('treats an object with customer-only fields as a customer even without phone or tax code', () => {
+    const out = redact({
+      customer: { id: 1, code: 'KH001', name: 'Nguyen Van A', gender: true },
+      product: { id: 2, code: 'SP001', name: 'Ao thun', basePrice: 150000 },
+    }) as R;
+    expect(JSON.stringify(out)).not.toContain('Nguyen Van A');
+    expect(out.customer.code).toBe('KH001');
+    expect(out.product.name).toBe('Ao thun');
+  });
+
+  it('redacts note, locationName, wardName and bankAccount', () => {
+    const out = redact({ note: 'giao nhanh', locationName: 'Ha Noi - Quan 1', wardName: 'Phuong Ben Nghe', bankAccount: '0011223344' }) as R;
+    const flat = JSON.stringify(out);
+    for (const real of ['giao nhanh', 'Ha Noi', 'Ben Nghe', '0011223344']) expect(flat).not.toContain(real);
+  });
 });

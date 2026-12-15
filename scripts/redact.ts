@@ -10,6 +10,7 @@ const PERSONAL_KEYS = new Set(
     'addressEInvoice', 'taxCode', 'organization', 'nameEInvoice', 'buyerNameEInvoice',
     'birthDate', 'comments', 'comment', 'passportNumber', 'IdentificationNumber',
     'bankNumberEinv', 'accountNumber', 'psidFacebook',
+    'note', 'locationName', 'wardName', 'bankAccount',
   ].map((k) => k.toLowerCase()),
 );
 const SECRET_KEY = /token|secret|authorization/i;
@@ -84,9 +85,17 @@ function scrubPersonal(v: unknown): unknown {
   return v;
 }
 
+// Any of these keys marks a customer object (KiotViet may omit null fields, so do not rely on phone/tax code alone).
+const CUSTOMER_MARKERS = new Set(
+  [
+    'contactNumber', 'taxCode', 'email', 'address', 'gender', 'birthDate', 'debt', 'totalRevenue',
+    'totalInvoiced', 'rewardPoint', 'organization', 'groups', 'customerGroupDetails',
+  ].map((k) => k.toLowerCase()),
+);
+
 function isCustomerLike(o: Record<string, unknown>): boolean {
   const keys = Object.keys(o).map((k) => k.toLowerCase());
-  return keys.includes('contactnumber') || keys.includes('taxcode');
+  return keys.some((k) => CUSTOMER_MARKERS.has(k));
 }
 
 export function redact(v: unknown): unknown {
