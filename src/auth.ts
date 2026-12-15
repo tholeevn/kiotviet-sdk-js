@@ -1,4 +1,4 @@
-import { KiotVietError, classifyHttpError, extractMessage, scrub } from './errors.js';
+import { KiotVietError, classifyHttpError, extractMessage, scrub, scrubDeep } from './errors.js';
 
 export type CachedToken = { accessToken: string; expiresAt: Date };
 
@@ -25,15 +25,6 @@ export interface TokenProvider {
 
 const DEFAULT_TOKEN_URL = 'https://id.kiotviet.vn/connect/token';
 const REFRESH_BEFORE_MS = 600_000;
-
-function scrubDeep(v: unknown, secrets: readonly string[]): unknown {
-  if (typeof v === 'string') return scrub(v, secrets);
-  if (Array.isArray(v)) return v.map((x) => scrubDeep(x, secrets));
-  if (v !== null && typeof v === 'object') {
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x, secrets)]));
-  }
-  return v;
-}
 
 export async function fetchAccessToken(o: TokenOptions): Promise<CachedToken> {
   const url = o.tokenUrl ?? DEFAULT_TOKEN_URL;

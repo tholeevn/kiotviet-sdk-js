@@ -80,3 +80,13 @@ export function scrub(s: string, secrets: readonly string[]): string {
   }
   return out;
 }
+
+/** Recursively scrub every string in a parsed JSON value. */
+export function scrubDeep(v: unknown, secrets: readonly string[]): unknown {
+  if (typeof v === 'string') return scrub(v, secrets);
+  if (Array.isArray(v)) return v.map((x) => scrubDeep(x, secrets));
+  if (v !== null && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x, secrets)]));
+  }
+  return v;
+}
