@@ -1,0 +1,21 @@
+{
+  "_http": 400,
+  "_query": null,
+  "error": {
+    "kind": "auth",
+    "httpStatus": 400,
+    "endpoint": "https://id.kiotviet.vn/connect/token",
+    "message": "token request rejected: invalid_client",
+    "raw": {
+      "error": "invalid_client"
+    }
+  },
+  "_headers": [
+    "cache-control",
+    "content-type",
+    "date",
+    "pragma",
+    "server",
+    "transfer-encoding"
+  ]
+}

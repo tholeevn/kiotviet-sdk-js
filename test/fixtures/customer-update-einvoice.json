@@ -1,0 +1,92 @@
+{
+  "update": {
+    "_http": 200,
+    "_query": null,
+    "_headers": [
+      "__revision",
+      "cache-control",
+      "content-encoding",
+      "content-length",
+      "content-type",
+      "date",
+      "hits",
+      "kv.app",
+      "kv.requestid",
+      "kv.retailercode",
+      "kv.service",
+      "kv.zone",
+      "ratelimit",
+      "remaining",
+      "reset",
+      "set-cookie",
+      "set-cookie",
+      "strict-transport-security",
+      "vary"
+    ],
+    "_requestBody": {
+      "code": "HLTEST-C-1797306505958",
+      "name": "<redacted>",
+      "contactNumber": "0900000002",
+      "emailEInvoice": "user1@example.com"
+    },
+    "body": {
+      "message": "Cập nhật dữ liệu thành công",
+      "data": {
+        "id": 1014597296,
+        "code": "HLTEST-C-1797306505958",
+        "name": "<redacted>",
+        "contactNumber": "0900000002",
+        "emailEInvoice": "user1@example.com",
+        "retailerId": 501256698,
+        "branchId": 1000022586,
+        "modifiedDate": "2026-12-15T10:48:26.8083705+07:00",
+        "createdDate": "2026-12-15T10:48:26.2700000",
+        "type": 0,
+        "groups": ""
+      }
+    }
+  },
+  "get": {
+    "_http": 200,
+    "_query": null,
+    "_headers": [
+      "__revision",
+      "cache-control",
+      "content-encoding",
+      "content-length",
+      "content-type",
+      "date",
+      "hits",
+      "kv.app",
+      "kv.requestid",
+      "kv.retailercode",
+      "kv.service",
+      "kv.zone",
+      "ratelimit",
+      "remaining",
+      "reset",
+      "set-cookie",
+      "set-cookie",
+      "strict-transport-security",
+      "vary"
+    ],
+    "body": {
+      "id": 1014597296,
+      "code": "HLTEST-C-1797306505958",
+      "name": "<redacted>",
+      "contactNumber": "0900000002",
+      "emailEInvoice": "user1@example.com",
+      "address": "",
+      "retailerId": 501256698,
+      "branchId": 1000022586,
+      "locationName": "",
+      "wardName": "",
+      "modifiedDate": "2026-12-15T10:48:26.8100000",
+      "createdDate": "2026-12-15T10:48:26.2700000",
+      "type": 0,
+      "totalInvoiced": 0,
+      "totalRevenue": 0,
+      "totalPoint": 0
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "_http": 200,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "ManagerCustomerByBranch": false,
+    "AllowOrderWhenOutStock": true,
+    "AllowSellWhenOrderOutStock": true,
+    "AllowSellWhenOutStock": true,
+    "ProductVATType": 0,
+    "isApplyTaxReductionVAT": 0
+  }
+}

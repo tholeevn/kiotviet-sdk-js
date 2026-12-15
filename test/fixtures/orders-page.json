@@ -1,0 +1,35 @@
+{
+  "_http": 200,
+  "_query": {
+    "pageSize": 10,
+    "includeOrderDelivery": true,
+    "includePayment": true
+  },
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 0,
+    "pageSize": 10,
+    "data": [],
+    "timestamp": "2026-12-15T10:48:25.5358586+07:00"
+  }
+}

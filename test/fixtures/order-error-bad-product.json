@@ -1,0 +1,52 @@
+{
+  "_http": 420,
+  "_query": null,
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "_requestBody": {
+    "branchId": 1000022586,
+    "makeInvoice": false,
+    "customer": {
+      "id": 1014597296
+    },
+    "orderDetails": [
+      {
+        "productId": 1,
+        "quantity": 1,
+        "price": 1000
+      }
+    ],
+    "description": "[HL:HLTEST-1797306505958-3] thu"
+  },
+  "error": {
+    "kind": "bad_request",
+    "httpStatus": 420,
+    "endpoint": "/orders",
+    "message": "Hàng hóa: 1 không hợp lệ",
+    "raw": {
+      "responseStatus": {
+        "errorCode": "KvValidateOrderException",
+        "message": "Hàng hóa: 1 không hợp lệ",
+        "errors": []
+      }
+    }
+  }
+}

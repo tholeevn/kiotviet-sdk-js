@@ -1,0 +1,33 @@
+{
+  "_http": 200,
+  "_query": {
+    "contactNumber": "<redacted>"
+  },
+  "_headers": [
+    "__revision",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "hits",
+    "kv.app",
+    "kv.requestid",
+    "kv.retailercode",
+    "kv.service",
+    "kv.zone",
+    "ratelimit",
+    "remaining",
+    "reset",
+    "set-cookie",
+    "set-cookie",
+    "strict-transport-security",
+    "vary"
+  ],
+  "body": {
+    "total": 0,
+    "pageSize": 0,
+    "data": [],
+    "timestamp": "2026-12-15T10:48:27.1593939+07:00"
+  }
+}
