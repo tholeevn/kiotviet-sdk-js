@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createTokenProvider, fetchAccessToken, type TokenProvider } from '../src/auth.js';
 import { KiotVietError } from '../src/errors.js';
 import { createHttp, type Query } from '../src/http.js';
+import { formatKvTime } from '../src/time.js';
 import { redact } from './redact.js';
 
 const FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'test', 'fixtures');
@@ -71,6 +72,14 @@ function redactAllNames(v: unknown): unknown {
   return v;
 }
 
+/** Query as written to fixtures: Date values formatted the way they go on the wire. */
+function queryForFixture(q: Query | undefined): Rec | null {
+  if (!q) return null;
+  const out: Rec = {};
+  for (const [k, v] of Object.entries(q)) out[k] = v instanceof Date ? formatKvTime(v) : v;
+  return out;
+}
+
 function badTokenProvider(): TokenProvider {
   return { getToken: async () => 'invalid', invalidate: () => undefined, secrets: () => [] };
 }
@@ -110,7 +119,7 @@ async function main(): Promise<void> {
     }
     const fixture: Rec = {
       _http: error ? (error.httpStatus ?? null) : rec.last.status,
-      _query: query ?? null,
+      _query: queryForFixture(query),
       _headers: [...rec.last.headers],
     };
     if (reqBody !== undefined) fixture._requestBody = reqBody;
@@ -128,6 +137,8 @@ async function main(): Promise<void> {
   // ---------- read-only ----------
   const settings = await get('settings', '/settings');
   const taxes = await get('taxes', '/tax/detail');
+  const taxesAlt1 = await get('taxes-alt-taxes', '/taxes');
+  const taxesAlt2 = await get('taxes-alt-tax', '/tax');
   const branches = await get('branches', '/branches');
   await get('users', '/users', { pageSize: 3 });
   await get('sale-channels', '/salechannel');
@@ -190,27 +201,56 @@ async function main(): Promise<void> {
     console.log('Writes skipped: /settings or /orders is not readable, ordering may not be enabled on this store.');
   } else {
     const branchId = listOf(branches.body)[0]?.id;
-    const taxId = listOf(taxes.body)[0]?.taxId;
-    const product = bigList
-      .filter((p) => p.allowsSale === true && typeof p.basePrice === 'number' && typeof p.id === 'number')
-      .sort((a, b) => a.basePrice - b.basePrice)[0];
-    if (typeof branchId !== 'number' || !product) {
+    const taxId = [taxes, taxesAlt1, taxesAlt2].map((t) => listOf(t.body)[0]?.taxId).find((x) => typeof x === 'number');
+    const settingsBody = asRec(settings.body);
+    const allowOrderWhenOutStock = settingsBody.AllowOrderWhenOutStock === true;
+    // Read-only product scan: up to 3 pages of 100 with inventory, to find something orderable.
+    const scanned: Rec[] = [];
+    for (let page = 0; page < 3; page++) {
+      try {
+        const r = await http.get('/products', { pageSize: 100, currentItem: page * 100, includeInventory: true });
+        const items = listOf(r);
+        scanned.push(...items);
+        if (items.length < 100) break;
+      } catch {
+        break;
+      }
+    }
+    const onHandIn = (p: Rec, branch: number): number => {
+      const inv = Array.isArray(p.inventories) ? (p.inventories as Rec[]).find((i) => i.branchId === branch) : undefined;
+      return typeof inv?.onHand === 'number' ? inv.onHand : 0;
+    };
+    const sellable = scanned.filter((p) => p.allowsSale === true && typeof p.id === 'number');
+    const anyStock = scanned.some((p) => Array.isArray(p.inventories) && (p.inventories as Rec[]).some((i) => typeof i.onHand === 'number' && i.onHand > 0));
+    if (typeof branchId !== 'number' || sellable.length === 0) {
       console.log('Writes skipped: need at least one branch and one sellable product.');
     } else {
+      const stocked = sellable
+        .filter((p) => typeof p.basePrice === 'number' && p.basePrice > 0 && onHandIn(p, branchId) > 0)
+        .sort((a, b) => a.basePrice - b.basePrice)[0];
+      const product: Rec = stocked ?? sellable[0]!;
+      const price: number = stocked ? stocked.basePrice : 10000;
+      save('product-pick', {
+        rule: stocked ? 'allowsSale+basePrice>0+onHand>0 in first branch' : 'fallback: any allowsSale product, price 10000',
+        productId: product.id,
+        onHand: onHandIn(product, branchId),
+        basePrice: typeof product.basePrice === 'number' ? product.basePrice : null,
+      });
+      const canOrder = allowOrderWhenOutStock || anyStock;
       const created: Array<{ n: number; id: number }> = [];
       try {
-        await writePhase(branchId, taxId, product);
+        await writePhase(branchId, taxId, product, price, canOrder);
       } finally {
         await cleanup();
       }
 
-      async function writePhase(branch: number, tax: number | undefined, prod: Rec): Promise<void> {
+      async function writePhase(branch: number, tax: number | undefined, prod: Rec, price: number, canOrder: boolean): Promise<void> {
         const ts = Date.now();
         const phone = `0900${String(ts).slice(-6)}`;
 
         // customers
         const cBody = { code: `HLTEST-C-${ts}`, name: 'Khach thu HL', contactNumber: phone };
-        const c = await cap('customer-create', undefined, () => http.post('/customers', cBody), cBody);
+        const c = await createCustomer('customer-create', cBody, branch);
         const orgBody = {
           code: `HLTEST-C-${ts}-O`,
           name: 'Cong ty thu HL',
@@ -219,7 +259,7 @@ async function main(): Promise<void> {
           taxCode: '0000000000',
           addressEInvoice: 'Dia chi thu',
         };
-        await cap('customer-create-org', undefined, () => http.post('/customers', orgBody), orgBody);
+        await createCustomer('customer-create-org', orgBody, branch);
 
         const custId = idOf(c.body);
         if (custId !== undefined) {
@@ -237,8 +277,15 @@ async function main(): Promise<void> {
         ];
         for (const [label, value] of phoneVariants) await get(`customers-by-phone-${label}`, '/customers', { contactNumber: value });
 
+        if (!canOrder) {
+          console.log(
+            'Writes skipped: no orderable product. Enable "Cho phép đặt hàng khi hết tồn kho" or stock one priced product on the test store, then rerun.',
+          );
+          return;
+        }
+
         // orders
-        const line = { productId: prod.id, productCode: prod.code, quantity: 1, price: prod.basePrice };
+        const line = { productId: prod.id, productCode: prod.code, quantity: 1, price };
         const customer = custId !== undefined ? { customer: { id: custId } } : {};
         const base = (n: number): Rec => ({
           branchId: branch,
@@ -296,6 +343,17 @@ async function main(): Promise<void> {
           );
           await get('order-after-delete', `/orders/${first.id}`);
         }
+      }
+
+      /** branchId as int[] (docs); if the store still says branch is missing (420), resend once as a number. */
+      async function createCustomer(name: string, body: Rec, branch: number): Promise<Out> {
+        const first = { ...body, branchId: [branch] };
+        const a = await cap(name, undefined, () => http.post('/customers', first), first);
+        const err = a.fixture.error as Rec | undefined;
+        if (!(err && err.httpStatus === 420 && /chi nhánh/i.test(String(err.message ?? '')))) return a;
+        const second = { ...body, branchId: branch };
+        const b = await cap(`${name}-branch-number`, undefined, () => http.post('/customers', second), second);
+        return b.ok ? b : a;
       }
 
       async function cleanup(): Promise<void> {

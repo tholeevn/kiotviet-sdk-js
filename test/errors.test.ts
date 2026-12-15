@@ -7,6 +7,7 @@ describe('classifyHttpError', () => {
     [403, 'forbidden'],
     [404, 'not_found'],
     [400, 'bad_request'],
+    [420, 'bad_request'],
     [422, 'bad_request'],
     [429, 'rate_limited'],
     [503, 'server'],
@@ -22,6 +23,10 @@ describe('extractMessage', () => {
     expect(extractMessage({ Message: 'y' })).toBe('y');
     expect(extractMessage({ error_description: 'd' })).toBe('d');
     expect(extractMessage({ error: 'e' })).toBe('e');
+  });
+  it('reads responseStatus.message of a captured 420 body', () => {
+    const body = { responseStatus: { errorCode: 'KvValidateBranchException', message: 'Chi nhánh không tồn tại', errors: [] } };
+    expect(extractMessage(body)).toBe('Chi nhánh không tồn tại');
   });
   it('returns null otherwise', () => {
     expect(extractMessage('<html>')).toBeNull();

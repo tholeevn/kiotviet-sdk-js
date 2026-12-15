@@ -53,7 +53,8 @@ export function classifyHttpError(httpStatus: number): KiotVietErrorKind {
   if (httpStatus === 401) return 'auth';
   if (httpStatus === 403) return 'forbidden';
   if (httpStatus === 404) return 'not_found';
-  if (httpStatus === 400 || httpStatus === 422) return 'bad_request';
+  // 420: KiotViet business / store-setting rejection (responseStatus.errorCode Kv*Exception).
+  if (httpStatus === 400 || httpStatus === 420 || httpStatus === 422) return 'bad_request';
   if (httpStatus === 429) return 'rate_limited';
   if (httpStatus >= 500 && httpStatus <= 599) return 'server';
   return 'unknown';

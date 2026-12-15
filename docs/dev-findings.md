@@ -6,7 +6,7 @@ Nguồn: `scripts/capture-fixtures.ts`, chạy chỉ đọc rồi chạy ghi tr�
 
 - **Phần ghi gần như không thu được dữ liệu.** `POST /customers` bị từ chối vì thiếu chi nhánh; mọi `POST /orders` hợp lệ bị từ chối vì "đặt hàng quá số lượng cho phép" (cửa hàng thử có `AllowOrderWhenOutStock: false`, mọi sản phẩm `onHand: 0` và `basePrice: 0`). Hệ quả: không có đơn nào được tạo, nên không có `order-N-detail`, `order-N-invoices`, `order-N-delete`, `order-delete-again`, `order-after-delete`. Nhiều câu trả lời dưới đây là "chưa xác minh".
 - Cửa hàng thử **không có đơn đặt hàng nào** (`orders-page`: `total: 0`), nên chưa thấy mã trạng thái đơn.
-- Lỗi nghiệp vụ trả **HTTP 420**, không phải 400/422; hiện `classifyHttpError` xếp vào `unknown`.
+- Lỗi nghiệp vụ trả **HTTP 420**, không phải 400/422; `classifyHttpError(420)` giờ trả `bad_request`.
 - `GET /tax/detail` trả 404 trên cửa hàng này.
 - Đề xuất chạy lại sau khi (a) bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có giá > 0, (b) script gửi `branchId` khi tạo khách. Xem "Việc cần làm tiếp".
 
@@ -80,7 +80,7 @@ Bằng chứng: `order-create-longdesc.json` (bị từ chối vì tồn, không
 
 ### Định dạng lỗi và `extractMessage`
 - Đọc `responseStatus.message` (đã có trong `extractMessage`), `error` (OAuth, `invalid_client`), `Message`, `message`. Cần thêm: body không phải object (chuỗi `"Unauthorized"`, số `404`) thì dùng `HTTP <status>` (đang làm đúng).
-- **Thay đổi đề xuất:** `classifyHttpError(420)` trả `validation` (hiện `unknown`). Lưu `responseStatus.errorCode` vào `raw` (đã có). `kind` theo `errorCode`: `KvValidateOrderException`/`KvValidateException`/`KvValidateBranchException` đều là `validation`.
+- **Đã làm:** `classifyHttpError(420)` trả `bad_request` (quyết định: 420 là từ chối nghiệp vụ/thiết lập cửa hàng; `validation` dành cho kiểm tra đầu vào trước khi gọi API). `responseStatus.errorCode` nằm trong `raw`.
 - 401 trả chuỗi thuần; 400 ở endpoint token là `kind: 'auth'` (đã đúng).
 
 ### Múi giờ
