@@ -94,15 +94,17 @@ Bằng chứng: `order-create-longdesc.json`, `order-8-detail.json`. Mô tả 30
 Không đổi `src/time.ts`. Chuỗi không hậu tố = UTC+7 (có chứng cứ); phần thập phân 7 chữ số vẫn đọc được. Bản ghi thiếu `modifiedDate` dùng `createdDate`.
 
 ### Bảng trạng thái đơn → `OrderStage`
-Chỉ hai mã đã xác minh. Chuẩn hoá theo `statusValue` trước rồi `status`; mã lạ → `unknown` (không đoán số).
+Khớp `ORDER_STAGES` trong `src/normalize/sales.ts`. Chỉ hai mã đã xác minh; mã lạ → `unknown` (không đoán số).
 | `status` | `statusValue` | `OrderStage` | Chứng cứ |
 |---|---|---|---|
-| 1 | Phiếu tạm | `pending` | đã xác minh (`order-create-min.json`) |
+| 1 | Phiếu tạm | `draft` | đã xác minh (`order-create-min.json`) |
 | 4 | Đã hủy | `cancelled` | đã xác minh (`order-after-delete.json`) |
-| ? | Đã xác nhận | `confirmed` | chưa xác minh, chỉ theo chữ |
-| ? | Đang giao hàng | `delivering` | chưa xác minh, chỉ theo chữ |
-| ? | Hoàn thành | `completed` | chưa xác minh, chỉ theo chữ |
+| 2 | Đang giao hàng | `delivering` | theo tài liệu, chưa xác minh |
+| 3 | Hoàn thành | `completed` | theo tài liệu, chưa xác minh |
+| 5 | Đã xác nhận | `confirmed` | theo tài liệu, chưa xác minh |
 | khác | khác | `unknown` | |
+
+`cancelOrder` chỉ `DELETE` khi stage là `draft` hoặc `confirmed`.
 
 Bảng giả định ở bản nháp trước (4 = hoàn thành, 5 = huỷ) là **sai**: 4 là huỷ.
 

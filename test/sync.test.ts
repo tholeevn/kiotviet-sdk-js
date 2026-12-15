@@ -152,6 +152,43 @@ describe('syncRetailer', () => {
     expect(store.rows('products', R).find((x) => x.id === 999)?.isRemoved).toBe(false);
   });
 
+  it('incremental: thấy ít hơn total của trang đầu → không dời cursor, incomplete, không lỗi', async () => {
+    const store = createMemoryStore();
+    await store.setSyncState({ retailer: R, resource: 'products', cursorAt: T, runsSinceFullScan: 0, lastRunAt: T, lastSuccessAt: T, lastError: null });
+    const { client } = stub({ products: [pg([prod(1), prod(2)], 3)] });
+    const rep = await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    const p = rep.resources.products!;
+    expect(p.mode).toBe('incremental');
+    expect(p.incomplete).toBe(true);
+    expect(p.error).toBeUndefined();
+    const st = await store.getSyncState(R, 'products');
+    expect(st?.cursorAt).toEqual(T);
+    expect(st?.runsSinceFullScan).toBe(1);
+    expect(st?.lastRunAt).toEqual(NOW);
+    expect(st?.lastError).toBeNull();
+  });
+
+  it('incremental: thấy đủ total → cursor dời bình thường', async () => {
+    const store = createMemoryStore();
+    await store.setSyncState({ retailer: R, resource: 'products', cursorAt: T, runsSinceFullScan: 0, lastRunAt: T, lastSuccessAt: T, lastError: null });
+    const { client } = stub({ products: [pg([prod(1), prod(2)], 2)] });
+    const rep = await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    expect(rep.resources.products!.incomplete).toBe(false);
+    expect((await store.getSyncState(R, 'products'))?.cursorAt).toEqual(NOW);
+  });
+
+  it('full: total khác nhau giữa các trang → incomplete, không suy ra xoá', async () => {
+    const store = createMemoryStore();
+    await store.upsert('products', [prod(9)]);
+    const { client } = stub({ products: [pg([prod(1), prod(2)], 2), pg([prod(3)], 3)] });
+    const rep = await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    const p = rep.resources.products!;
+    expect(p.mode).toBe('backfill');
+    expect(p.incomplete).toBe(true);
+    expect(p.removed).toBe(0);
+    expect(store.rows('products', R).find((x) => x.id === 9)?.isRemoved).toBe(false);
+  });
+
   it('id trùng giữa hai trang, một id bị bỏ sót → incomplete', async () => {
     const store = createMemoryStore();
     await store.upsert('products', [prod(1), prod(2), prod(3)]);

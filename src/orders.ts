@@ -211,5 +211,8 @@ export function summarizeInvoicing(order: KiotVietOrder, all: KiotVietInvoice[])
   if (active.length > 1) {
     warnings.push({ code: 'multiple_active_invoices', detail: `order ${order.id}: ${active.map((i) => i.id).join(', ')}` });
   }
+  if (order.status.stage === 'completed' && invoices.length === 0) {
+    warnings.push({ code: 'completed_without_invoice', detail: `order ${order.id} is completed but no invoice was found (the invoice link is unverified)` });
+  }
   return { order, invoices, activeInvoice: active[0] ?? null, invoiced: active.length > 0, warnings };
 }

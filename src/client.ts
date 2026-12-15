@@ -105,6 +105,18 @@ export function unwrap(body: unknown, path: string): unknown {
   return body;
 }
 
+/** Whitelist copy of a write response (a bare record or { data }) so error `raw` never carries customer PII. */
+function pickRaw(res: unknown, keys: string[]): Record<string, unknown> {
+  const rec = isRecord(res) && res.id === undefined && isRecord(res.data) ? res.data : res;
+  const out: Record<string, unknown> = {};
+  if (isRecord(rec)) for (const k of keys) if (rec[k] !== undefined) out[k] = rec[k];
+  return out;
+}
+
+function nonBlank(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim() !== '' ? v : undefined;
+}
+
 function rawId(raw: unknown): number | null {
   return isRecord(raw) && typeof raw.id === 'number' ? raw.id : null;
 }
@@ -279,6 +291,7 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
     async findCustomers(q) {
       let query: Query;
       let wantE164: string | null = null;
+      let wantCode: string | null = null;
       if ('phone' in q) {
         wantE164 = toPhoneE164(q.phone);
         if (wantE164 === null) throw new KiotVietError('phone is not a valid Vietnamese number', { kind: 'validation' });
@@ -289,6 +302,7 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
           throw new KiotVietError('customer code is required', { kind: 'validation' });
         }
         query = { code: c };
+        wantCode = c;
       }
       const out: KiotVietCustomer[] = [];
       for await (const p of paged('/customers', normalizeCustomer, query, {}, false)) {
@@ -296,8 +310,8 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
         if (bad) {
           throw new KiotVietPayloadError(`customer ${bad.id ?? '?'} could not be read: ${bad.reason}`, { endpoint: '/customers' });
         }
-        for (const c of p.items) {
-          if (wantE164 === null || toPhoneE164(c.phone) === wantE164) out.push(c);
+        for (const cu of p.items) {
+          if (wantCode !== null ? cu.code.trim() === wantCode : toPhoneE164(cu.phone) === wantE164) out.push(cu);
         }
       }
       return out;
@@ -311,7 +325,15 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
       }
       const body = buildCustomerBody({ ...input, branchId });
       const res = await http.post<unknown>('/customers', body);
-      return normalizeCustomer(unwrap(res, '/customers'), ctx);
+      // The customer may exist from here on: report any failure as uncertain so the app looks it up before retrying.
+      try {
+        return normalizeCustomer(unwrap(res, '/customers'), ctx);
+      } catch (e) {
+        throw new KiotVietError(
+          `POST /customers was sent but its response could not be processed (${e instanceof Error ? e.message : 'unknown error'}); the customer may exist, look it up with findCustomers (phone or code) before retrying`,
+          { kind: 'uncertain', endpoint: '/customers', raw: pickRaw(res, ['id', 'code']) },
+        );
+      }
     },
 
     async updateCustomer(id, input) {
@@ -322,11 +344,55 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
       const path = `/customers/${id}`;
       const current = await detail(path, normalizeCustomer);
       validateMergedOrganization(current, input);
-      // The live-verified PUT shape always carries code, name and contactNumber.
+      // The live-verified PUT shape always carries code, name and contactNumber. Whether PUT replaces omitted fields
+      // is unverified, so the current e-invoice fields are re-sent under the caller's changes.
       const base: Record<string, unknown> = { code: current.code, name: current.name };
       if (current.phone) base.contactNumber = current.phone;
-      const res = await http.put<unknown>(path, { ...base, ...buildCustomerBody(input) });
-      return normalizeCustomer(unwrap(res, path), ctx);
+      const cr = isRecord(current.raw) ? current.raw : {};
+      const curEi: Record<string, unknown> = {
+        buyerType: current.buyerType,
+        organization: current.organization,
+        taxCode: current.taxCode,
+        address: current.einvoice.address,
+        buyerName: current.einvoice.buyerName,
+        email: current.einvoice.email,
+        phone: current.einvoice.phone,
+        idNumber: nonBlank(cr.passportNumber),
+        budgetCode: nonBlank(cr.budgetCodeEInvoice),
+        bankName: nonBlank(cr.bankNameEinv),
+        bankAccount: nonBlank(cr.bankNumberEinv),
+        administrativeAreaId: typeof cr.administrativeAreaIdEInvoice === 'number' ? cr.administrativeAreaIdEInvoice : undefined,
+      };
+      const merged: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(curEi)) if (v !== null && v !== undefined) merged[k] = v;
+      for (const [k, v] of Object.entries(input.einvoice ?? {})) if (v !== undefined) merged[k] = v;
+      const body = { ...base, ...buildCustomerBody({ ...input, einvoice: merged as UpdateCustomerInput['einvoice'] }) };
+      const res = await http.put<unknown>(path, body);
+      let after: KiotVietCustomer;
+      try {
+        after = await detail(path, normalizeCustomer);
+      } catch {
+        return normalizeCustomer(unwrap(res, path), ctx);
+      }
+      const want = {
+        buyerType: merged.buyerType,
+        organization: merged.organization,
+        taxCode: merged.taxCode,
+        address: merged.address,
+        email: merged.email,
+      };
+      const got = {
+        buyerType: after.buyerType,
+        organization: after.organization,
+        taxCode: after.taxCode,
+        address: after.einvoice.address,
+        email: after.einvoice.email,
+      };
+      const bad = (Object.keys(want) as (keyof typeof want)[]).filter((k) => want[k] !== undefined && want[k] !== got[k]);
+      if (bad.length > 0) {
+        safeWarn?.({ code: 'einvoice_field_mismatch', detail: `customer ${id}: fields differ after update: ${bad.join(', ')}` });
+      }
+      return after;
     },
 
     getOrder: (id) => detail(`/orders/${id}`, normalizeOrder),
@@ -370,7 +436,7 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
       } catch (e) {
         throw new KiotVietError(
           `POST /orders was sent but its response could not be processed (${e instanceof Error ? e.message : 'unknown error'}); the order may exist, look it up with findOrderByReference before retrying`,
-          { kind: 'uncertain', endpoint: '/orders', raw: res },
+          { kind: 'uncertain', endpoint: '/orders', raw: pickRaw(res, ['id', 'code', 'status', 'total']) },
         );
       }
     },
@@ -411,7 +477,16 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
           existing: blocking,
         });
       }
-      if (state.order.status.stage === 'cancelled') return { alreadyCancelled: true };
+      const stage = state.order.status.stage;
+      if (stage === 'cancelled') return { alreadyCancelled: true };
+      // The invoice link is unverified live, so an empty invoice list is not proof: only draft/confirmed orders are deleted.
+      if (stage !== 'draft' && stage !== 'confirmed') {
+        throw new KiotVietError(`order ${id} is in stage ${stage}; only draft or confirmed orders can be cancelled here`, {
+          kind: 'conflict',
+          endpoint: `/orders/${id}`,
+          existing: state.order,
+        });
+      }
       await http.delete(`/orders/${id}`, { IsVoidPayment: opts.voidPayments === true });
       return { alreadyCancelled: false };
     },

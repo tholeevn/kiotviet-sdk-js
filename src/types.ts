@@ -1,5 +1,5 @@
 export type KiotVietWarning = {
-  code: 'non_integer_money' | 'total_mismatch' | 'multiple_active_invoices' | 'unknown_status' | 'invoice_order_mismatch' | 'payment_mismatch';
+  code: 'non_integer_money' | 'total_mismatch' | 'multiple_active_invoices' | 'unknown_status' | 'invoice_order_mismatch' | 'payment_mismatch' | 'completed_without_invoice' | 'einvoice_field_mismatch';
   detail: string;
 };
 

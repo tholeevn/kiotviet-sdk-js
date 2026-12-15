@@ -30,7 +30,7 @@ import { createPostgresStore, kiotvietSchemaSql } from '@hl/kiotviet/postgres';
 3. Các thiết lập KiotViet cần bật:
    - **Cho phép đặt hàng**; nếu kho không quản lý tồn trên KiotViet thì bật thêm **đặt hàng/bán khi hết tồn**, nếu không đơn bị từ chối ("Đặt hàng quá số lượng cho phép"). `client.getSettings()` cho biết trạng thái.
    - **Hoá đơn điện tử** (HĐĐT) nếu kế toán xuất từ KiotViet.
-   - Cửa hàng quản lý khách theo chi nhánh (`manageCustomerByBranch`): tạo khách cần `branchId`.
+   - Tạo khách luôn cần `branchId` (input hoặc `defaults.branchId`): cửa hàng thử nghiệm đòi `branchId` kể cả khi `manageCustomerByBranch` tắt.
 
 ## Dùng nhanh
 
@@ -66,27 +66,35 @@ const customer = found[0] ?? (await client.createCustomer({
 // 2. Kiểm tra mọi dòng đã ghép sản phẩm, sản phẩm chưa isRemoved và allowsSale (đọc từ bảng đồng bộ hoặc getProduct)
 
 // 3. Tạo đơn, kèm expectedTotal để chặn sai lệch tiền
+const reference = 'HL-2026-000123';           // 1–50 ký tự, không chứa "]"; lưu trong description dạng [HL:<reference>]
+const startedAt = new Date();                  // trước khi gửi
+const input = {
+  reference,
+  customer: { id: customer.id },
+  items: [{ product: { id: 1001 }, quantity: 2, unitPrice: 150_000 }],
+  expectedTotal: 300_000,
+  note: 'Giao giờ hành chính',
+};
+let order;
 try {
-  const order = await client.createOrder({
-    reference: 'HL-2026-000123',               // 1–50 ký tự, không chứa "]"; lưu trong description dạng [HL:<reference>]
-    customer: { id: customer.id },
-    items: [{ product: { id: 1001 }, quantity: 2, unitPrice: 150_000 }],
-    expectedTotal: 300_000,
-    note: 'Giao giờ hành chính',
-  });
-  // 4. Lưu order.id và order.code vào DB của app
+  order = await client.createOrder(input);
 } catch (e) {
-  if (e instanceof KiotVietError && e.kind === 'uncertain') {
-    // Đơn có thể đã tạo: tra theo reference TRƯỚC khi làm gì khác
-    const existing = await client.findOrderByReference('HL-2026-000123', { since: startedAt });
-  }
-  throw e;
+  // Chỉ `uncertain` cần tra cứu (đơn có thể đã tạo). `network`/`auth` ở bước lấy token nghĩa là chưa gửi gì.
+  if (!(e instanceof KiotVietError) || e.kind !== 'uncertain') throw e;
+  // Lùi 5 phút so với lúc bắt đầu gửi (lệch đồng hồ, spec §7.4)
+  const since = new Date(startedAt.getTime() - 5 * 60_000);
+  const found = await client.findOrderByReference(reference, { since });
+  if (found.length > 0) order = found[0];            // đơn đã tồn tại: dùng lại, KHÔNG gửi lại
+  else order = await client.createOrder(input);      // không thấy: chỉ gửi lại một lần, cùng reference
 }
+// 4. Lưu order.id và order.code vào DB của app
 ```
+
+Tạo khách (`createCustomer`) cũng có thể trả `uncertain` (đã gửi nhưng không đọc được phản hồi): tra lại bằng `findCustomers({ phone })` hoặc `findCustomers({ code })` rồi mới thử lại, đừng tạo mới ngay. `findCustomers({ code })` khớp chính xác mã (đã cắt khoảng trắng).
 
 ### Quy tắc `uncertain` và chống bấm đôi
 
-- Ghi (`POST`/`PUT`/`DELETE`) **không bao giờ tự gửi lại** (trừ đúng một lần sau `401` với token mới). Lỗi sau khi `POST /orders` đã gửi đi (timeout, mạng, `5xx`) có `kind: 'uncertain'`: **luôn gọi `findOrderByReference(reference, { since })` trước khi thử lại**; không tự thử lại.
+- Ghi (`POST`/`PUT`/`DELETE`) **không bao giờ tự gửi lại** (trừ đúng một lần sau `401` với token mới). Lỗi sau khi `POST /orders` đã gửi đi (timeout, mạng, `5xx`) có `kind: 'uncertain'`: **luôn gọi `findOrderByReference(reference, { since })` trước khi thử lại** (`since` = lúc bắt đầu gửi trừ 5 phút); không tự thử lại. Phản hồi 2xx không phải JSON của một lệnh ghi cũng là `uncertain`. `raw` của lỗi `uncertain` chỉ giữ vài trường (id, code, ...) để không lộ dữ liệu khách.
 - App phải có **khoá chống bấm đôi** của riêng nó (ví dụ unique trên `reference` hoặc trạng thái "đang đẩy" trong DB); KiotViet không tự chặn đơn trùng.
 - `createOrder` luôn gửi `makeInvoice: false`. Lớp HTTP chặn mọi ghi vào `/invoices`, `/payments`, `/einvoices` (`kind: 'config'`).
 - Không có trường số tiền COD: KiotViet chỉ đặt `usingCod` khi có `delivery`. Phí giao không nằm trong `total`.
@@ -103,11 +111,11 @@ const inv = await client.getOrderInvoicing(order.id);
 
 ### Huỷ đơn
 
-`client.cancelOrder(id, { voidPayments? })` từ chối (`kind: 'conflict'`, `existing` là hoá đơn) khi KiotViet trả về bất kỳ hoá đơn nào chưa huỷ của đơn đó. Việc kiểm tra rồi `DELETE` không nguyên tử: nếu kế toán tạo hoá đơn ngay giữa hai bước thì không tránh được. `404` nghĩa là sai id hoặc sai cửa hàng (đơn đã xoá vẫn đọc ra `status: 4` "Đã hủy"; huỷ lần hai trả `alreadyCancelled: true`).
+`client.cancelOrder(id, { voidPayments? })` từ chối (`kind: 'conflict'`, `existing` là hoá đơn) khi KiotViet trả về bất kỳ hoá đơn nào chưa huỷ của đơn đó. Thêm chốt theo trạng thái đơn: chỉ `DELETE` khi đơn ở `draft` hoặc `confirmed`; `cancelled` trả `alreadyCancelled: true`; `delivering`, `completed`, `unknown` bị từ chối với `kind: 'conflict'` (`existing` là đơn) và không gửi `DELETE`, vì liên kết hoá đơn ↔ đơn chưa xác minh nên danh sách hoá đơn rỗng chưa đủ làm bằng chứng. `getOrderInvoicing` cảnh báo `completed_without_invoice` khi đơn `completed` mà không thấy hoá đơn. Việc kiểm tra rồi `DELETE` không nguyên tử: nếu kế toán tạo hoá đơn ngay giữa hai bước thì không tránh được. `404` nghĩa là sai id hoặc sai cửa hàng (đơn đã xoá vẫn đọc ra `status: 4` "Đã hủy"; huỷ lần hai trả `alreadyCancelled: true`).
 
 ### Khách hàng
 
-`updateCustomer(id, input)` đọc khách hiện tại trước rồi gửi lại `code`/`name`/`contactNumber`; `type` chỉ đổi khi truyền `einvoice.buyerType`. Tìm theo SĐT là khớp chính xác (dạng `0xxxxxxxxx`).
+`updateCustomer(id, input)` đọc khách hiện tại trước rồi gửi lại `code`/`name`, `contactNumber` (chỉ khi khách hiện có SĐT) và **các trường HĐĐT hiện có** (`type`, `organization`, `taxCode`, `addressEInvoice`, `emailEInvoice`, ... chỉ trường khác null) cùng với thay đổi của bạn, vì chưa xác minh PUT có xoá trường bị bỏ qua hay không. Sau PUT, client đọc lại `GET /customers/{id}`, so `buyerType`, `organization`, `taxCode`, địa chỉ và email HĐĐT với giá trị mong đợi; lệch thì gọi `onWarning` với `einvoice_field_mismatch` (chỉ tên trường). Kết quả trả về là bản ghi đọc lại. Tìm theo SĐT là khớp chính xác (dạng `0xxxxxxxxx`), tìm theo mã cũng khớp chính xác.
 
 ## Đồng bộ danh mục
 
@@ -127,7 +135,7 @@ const report = await syncRetailer({ client, store });
 ```
 
 - Mặc định `overlapMs` 600000, `fullScanEvery` 96 lần (quét đầy đủ để đối soát). `resetCursor(store, retailer, resource, at)` đặt lại con trỏ (`null` = backfill lại từ đầu).
-- Quét đầy đủ chỉ suy ra sản phẩm bị xoá khi số id duy nhất đã thấy bằng `total`. Hạn chế: nếu danh mục đổi trong lúc quét (vừa tạo vừa xoá cân bằng) vẫn có thể đánh lừa kiểm tra này; lần chạy incremental dùng `removedIds` của KiotViet.
+- Quét đầy đủ chỉ suy ra sản phẩm bị xoá khi số id duy nhất đã thấy đạt (>=) `total` của trang đầu và mọi trang báo cùng một `total`. Lần chạy incremental thấy ít id hơn `total` của trang đầu thì `incomplete: true` và **không dời con trỏ**. Hạn chế: nếu danh mục đổi trong lúc quét (vừa tạo vừa xoá cân bằng) vẫn có thể đánh lừa kiểm tra này; lần chạy incremental dùng `removedIds` của KiotViet.
 - `withLock` của bản Postgres giữ một kết nối suốt lần chạy: pool cần **tối thiểu 2 kết nối**.
 - Hạn mức GET (3000 lượt/giờ) tính **theo từng tiến trình**: worker, script backfill mỗi cái có giới hạn riêng.
 - Tồn kho trong bảng chỉ để tham khảo, không dùng để chặn đơn.

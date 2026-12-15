@@ -243,6 +243,12 @@ describe('getOrderInvoicing', () => {
     expect(api().map((c) => c.url)).toEqual([expect.stringContaining('/orders/55'), expect.stringContaining('/invoices?orderId=55')]);
   });
 
+  it('warns completed_without_invoice for a completed order with no invoice', async () => {
+    const { client } = setup([{ json: rawOrder({ id: 55, status: 3, statusValue: 'Hoàn thành' }) }, list([])]);
+    const r = await client.getOrderInvoicing(55);
+    expect(r.warnings.map((w) => w.code)).toEqual(['completed_without_invoice']);
+  });
+
   it('ignores cancelled invoices', async () => {
     const { client } = setup([
       { json: rawOrder({ id: 55 }) },
@@ -295,6 +301,22 @@ describe('cancelOrder', () => {
     expect(api().some((c) => c.init.method === 'DELETE')).toBe(false);
   });
 
+  it('refuses to DELETE a completed / delivering / unknown order even with no invoice found', async () => {
+    for (const [status, statusValue] of [[3, 'Hoàn thành'], [2, 'Đang giao hàng'], [99, 'Lạ']] as const) {
+      const { client, api } = setup([{ json: rawOrder({ id: 55, status, statusValue }) }, list([]), del]);
+      const e = await errOf(client.cancelOrder(55));
+      expect(e.kind).toBe('conflict');
+      expect((e.existing as { id: number }).id).toBe(55);
+      expect(api().filter((c) => c.init.method === 'DELETE')).toHaveLength(0);
+    }
+  });
+
+  it('deletes a confirmed order', async () => {
+    const { client, api } = setup([{ json: rawOrder({ id: 55, status: 5, statusValue: 'Đã xác nhận' }) }, list([]), del]);
+    expect(await client.cancelOrder(55)).toEqual({ alreadyCancelled: false });
+    expect(api().filter((c) => c.init.method === 'DELETE')).toHaveLength(1);
+  });
+
   it('deletes otherwise, with IsVoidPayment', async () => {
     const a = setup([{ json: rawOrder({ id: 55 }) }, list([rawInvoice({ id: 11, status: 2, statusValue: 'Đã hủy' })]), del]);
     expect(await a.client.cancelOrder(55)).toEqual({ alreadyCancelled: false });
@@ -341,8 +363,16 @@ describe('post-create failures', () => {
     const { client, api } = setup([{ json: { message: 'ok' } }]);
     const e = await errOf(client.createOrder(min));
     expect(e.kind).toBe('uncertain');
-    expect(e.raw).toEqual({ message: 'ok' });
+    expect(e.raw).toEqual({});
     expect(api()).toHaveLength(1);
+  });
+
+  it('keeps only id, code, status and total of the response in the uncertain raw (no customer data)', async () => {
+    const { client } = setup([{ json: rawOrder({ id: 'abc', total: 1000, customerName: 'Secret', orderDelivery: { receiver: 'Secret', contactNumber: '0900000000' } }) }]);
+    const e = await errOf(client.createOrder(min));
+    expect(e.kind).toBe('uncertain');
+    expect(e.raw).toEqual({ id: 'abc', code: 'DH000001', status: 1, total: 1000 });
+    expect(JSON.stringify(e.raw)).not.toContain('Secret');
   });
 
   it('survives a throwing onWarning', async () => {

@@ -68,11 +68,25 @@ function retryAfterMs(h: string | null): number | null {
   return Math.min(n * 1000, MAX_RETRY_AFTER_MS);
 }
 
+/** Error bodies can echo customer data: keep only the KiotViet error envelope (and short primitives). */
+function capJson(parsed: unknown): unknown {
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const rs = (parsed as Record<string, unknown>).responseStatus;
+    return rs === undefined ? {} : { responseStatus: rs };
+  }
+  if (Array.isArray(parsed)) return null;
+  if (typeof parsed === 'string') return parsed.slice(0, 500);
+  return parsed;
+}
+
 export function createHttp(o: HttpOptions): Http {
   const baseUrl = (o.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
   const defaultTimeout = o.timeoutMs ?? 30_000;
   const maxRetries = o.maxRetries ?? 4;
   const perHour = o.getRateLimitPerHour ?? 3000;
+  if (typeof perHour !== 'number' || !Number.isInteger(perHour) || perHour < 1) {
+    throw new KiotVietError('getRateLimit.perHour must be an integer >= 1', { kind: 'config' });
+  }
   const doFetch = o.fetch ?? fetch;
   const sleep = o.sleep ?? defaultSleep;
   const random = o.random ?? Math.random;
@@ -191,11 +205,14 @@ export function createHttp(o: HttpOptions): Http {
           isJson = false;
         }
       }
-      const raw = isJson ? parsed : scrub(text, o.tokens.secrets()).slice(0, 500);
+      const raw = isJson ? (res.ok ? parsed : capJson(parsed)) : scrub(text, o.tokens.secrets()).slice(0, 500);
       const detail = extractMessage(parsed) ?? `HTTP ${res.status}`;
 
       if (res.ok) {
         if (!isJson) {
+          // A write answered 2xx with a body we cannot read may well have been applied: never report it as a plain
+          // payload error, or a caller may resend it.
+          if (!isGet) throw err('uncertain', `${method} ${path} returned a non-JSON body; the write may have been applied`, path, res.status, raw);
           throw err('payload', `${method} ${path} returned a non-JSON body`, path, res.status, raw);
         }
         return parsed;

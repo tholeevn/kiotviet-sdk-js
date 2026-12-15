@@ -42,6 +42,16 @@ async function kindAsync(p: Promise<unknown>): Promise<string | undefined> {
   return undefined;
 }
 
+async function kindAsync2(p: Promise<unknown>): Promise<KiotVietError> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof KiotVietError) return e;
+    throw e;
+  }
+  throw new Error('expected rejection');
+}
+
 const org: CustomerInput = {
   name: 'A',
   phone: '+84912345678',
@@ -138,6 +148,13 @@ describe('findCustomers', () => {
     expect(u.pathname).toBe('/customers');
     expect(u.searchParams.get('code')).toBe('KH01');
   });
+  it('code lookup is exact: KH0001 does not match KH00010', async () => {
+    const { client } = setup([
+      { json: { total: 2, pageSize: 100, data: [rawCustomer({ id: 1, code: 'KH0001' }), rawCustomer({ id: 2, code: 'KH00010' })] } },
+    ]);
+    const r = await client.findCustomers({ code: ' KH0001 ' });
+    expect(r.map((c) => c.id)).toEqual([1]);
+  });
   it('reads the live fixture', async () => {
     const { client } = setup([{ json: fixture('customers-by-phone-full') }]);
     const r = await client.findCustomers({ phone: '0900000002' });
@@ -161,6 +178,13 @@ describe('createCustomer', () => {
     expect(c.id).toBe(5);
     expect((api()[0]!.body as Record<string, unknown>).branchId).toBe(8);
   });
+  it('any failure after a successful POST is uncertain with a whitelisted raw', async () => {
+    const { client, api } = setup([{ json: { id: 'x', code: 'KH9', name: 'Secret Name', contactNumber: '0900000000' } }]);
+    const e = await kindAsync2(client.createCustomer({ name: 'A', branchId: 1 }));
+    expect(e.kind).toBe('uncertain');
+    expect(e.raw).toEqual({ id: 'x', code: 'KH9' });
+    expect(api()).toHaveLength(1);
+  });
   it('requires a branch and valid input with zero requests', async () => {
     const { client, api } = setup([]);
     expect(await kindAsync(client.createCustomer({ name: 'A' }))).toBe('validation');
@@ -174,23 +198,49 @@ describe('updateCustomer', () => {
   const orgCur = () =>
     rawCustomer({ id: 7, code: 'C7', name: 'Org', contactNumber: '0911111111', type: 1, organization: 'Cty', taxCode: '0101', addressEInvoice: 'HN' });
 
-  it('merges over the current record: GET then PUT without type', async () => {
-    const { client, api } = setup([{ json: orgCur() }, { json: upd.body }]);
-    await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
-    expect(api()).toHaveLength(2);
+  it('re-sends the current e-invoice fields under the change, then re-reads', async () => {
+    const after = { ...orgCur(), emailEInvoice: 'user1@example.com' };
+    const { client, api } = setup([{ json: orgCur() }, { json: upd.body }, { json: after }]);
+    const r = await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
+    expect(api()).toHaveLength(3);
     expect(api()[0]!.init.method ?? 'GET').toBe('GET');
     expect(new URL(api()[0]!.url).pathname).toBe('/customers/7');
     expect(api()[1]!.init.method).toBe('PUT');
     expect(new URL(api()[1]!.url).pathname).toBe('/customers/7');
-    expect(api()[1]!.body).toEqual({ code: 'C7', name: 'Org', contactNumber: '0911111111', emailEInvoice: 'user1@example.com' });
+    expect(api()[1]!.body).toEqual({
+      code: 'C7', name: 'Org', contactNumber: '0911111111', type: 1, organization: 'Cty', taxCode: '0101', addressEInvoice: 'HN',
+      emailEInvoice: 'user1@example.com',
+    });
+    expect(api()[2]!.init.method ?? 'GET').toBe('GET');
+    expect(r.einvoice.email).toBe('user1@example.com');
   });
-  it('body key set matches the live-verified shape', async () => {
-    const { client, api } = setup([{ json: rawCustomer({ id: 7 }) }, { json: upd.body }]);
+  it('warns einvoice_field_mismatch (field names only) when the re-read differs', async () => {
+    const seen: { code: string; detail: string }[] = [];
+    const wiped = { ...orgCur(), organization: null, taxCode: null, emailEInvoice: 'user1@example.com' };
+    const { client } = setup([{ json: orgCur() }, { json: upd.body }, { json: wiped }], { onWarning: (w) => seen.push(w) });
+    const r = await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
+    expect(r.organization).toBeNull();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.code).toBe('einvoice_field_mismatch');
+    expect(seen[0]!.detail).toContain('organization, taxCode');
+    expect(seen[0]!.detail).not.toContain('Cty');
+    expect(seen[0]!.detail).not.toContain('0101');
+  });
+  it('no warning when the re-read matches', async () => {
+    const seen: string[] = [];
+    const { client } = setup([{ json: orgCur() }, { json: upd.body }, { json: { ...orgCur(), emailEInvoice: 'user1@example.com' } }], {
+      onWarning: (w) => seen.push(w.code),
+    });
+    await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
+    expect(seen).toEqual([]);
+  });
+  it('body key set matches the live-verified shape for a customer without e-invoice data', async () => {
+    const { client, api } = setup([{ json: rawCustomer({ id: 7, type: null }) }, { json: upd.body }, { json: upd.body }]);
     await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
     expect(Object.keys(api()[1]!.body as object).sort()).toEqual(Object.keys(upd._requestBody).sort());
   });
-  it('writes type only when buyerType is set', async () => {
-    const { client, api } = setup([{ json: orgCur() }, { json: upd.body }]);
+  it('the caller wins over the current buyerType', async () => {
+    const { client, api } = setup([{ json: orgCur() }, { json: upd.body }, { json: upd.body }]);
     await client.updateCustomer(7, { einvoice: { buyerType: 'individual' } });
     expect((api()[1]!.body as Record<string, unknown>).type).toBe(0);
   });

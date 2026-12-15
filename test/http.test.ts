@@ -91,6 +91,44 @@ describe('http basics', () => {
   });
 });
 
+describe('non-JSON 2xx on writes', () => {
+  const html = { status: 200, text: '<html>OK</html>' };
+  it.each([
+    ['POST', (h: ReturnType<typeof setup>['http']) => h.post('/orders', { a: 1 })],
+    ['PUT', (h: ReturnType<typeof setup>['http']) => h.put('/customers/1', { a: 1 })],
+    ['DELETE', (h: ReturnType<typeof setup>['http']) => h.delete('/orders/1')],
+  ])('%s is uncertain after exactly one request', async (_m, run) => {
+    const { http, calls } = setup([html]);
+    const e = await fail(run(http));
+    expect(e.kind).toBe('uncertain');
+    expect(e.httpStatus).toBe(200);
+    expect(e.raw).toBe('<html>OK</html>');
+    expect(calls).toHaveLength(1);
+  });
+  it('error JSON bodies keep only responseStatus', async () => {
+    const { http } = setup([{ status: 420, json: { responseStatus: { errorCode: 'X', message: 'm' }, customerName: 'Secret' } }]);
+    const e = await fail(http.post('/orders', {}));
+    expect(e.kind).toBe('bad_request');
+    expect(e.raw).toEqual({ responseStatus: { errorCode: 'X', message: 'm' } });
+  });
+});
+
+describe('getRateLimit validation', () => {
+  it.each([0, -1, 1.5, NaN, Infinity])('rejects perHour %s with kind config', (n) => {
+    try {
+      setup([], { getRateLimitPerHour: n });
+    } catch (e) {
+      expect(e).toBeInstanceOf(KiotVietError);
+      expect((e as KiotVietError).kind).toBe('config');
+      return;
+    }
+    throw new Error('expected throw');
+  });
+  it('accepts 1', () => {
+    expect(() => setup([], { getRateLimitPerHour: 1 })).not.toThrow();
+  });
+});
+
 describe('GET retries', () => {
   it('honours Retry-After on 429', async () => {
     const { http, calls, sleeps } = setup([{ status: 429, headers: { 'retry-after': '2' } }, { json: {} }]);

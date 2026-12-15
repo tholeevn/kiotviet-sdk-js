@@ -62,7 +62,7 @@ function errText(e: unknown, secrets: string[]): string {
 /**
  * Syncs catalog resources into the store. Rows that fail to normalize or upsert in incremental mode are retried
  * only when they change again or at the next full scan. Removal inference after a full scan is skipped (and the
- * report is `incomplete`) whenever the number of unique ids seen differs from the first page's `total`, e.g. when
+ * report is `incomplete`) whenever the number of unique ids seen is below the first page's `total` (or pages disagree on `total`), e.g. when
  * the catalog changes mid-scan; the run still counts as a success for scheduling.
  */
 export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> {
@@ -115,6 +115,7 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
     const seen: number[] = [];
     let firstTotal: number | null = null;
     let pages = 0;
+    let totalsDiffer = false;
     let unknownIdFailure = false;
     let error: string | undefined;
 
@@ -126,6 +127,7 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       }
       for await (const page of iterator(client, resource)(q)) {
         if (pages++ === 0) firstTotal = page.total;
+        else if (page.total !== firstTotal) totalsDiffer = true;
         rep.fetched += page.items.length;
         const pageIds = new Set<number>();
         for (const it of page.items) {
@@ -155,6 +157,7 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       mode !== 'incremental' &&
       typeof firstTotal === 'number' &&
       uniqueSeen >= firstTotal &&
+      !totalsDiffer &&
       seen.length > 0 &&
       !unknownIdFailure;
 
@@ -181,6 +184,10 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       lastSuccessAt: null,
       lastError: null,
     };
+    // Incremental runs that visibly missed rows (fewer unique ids than the first page's total) must not advance the cursor.
+    const missedRows =
+      mode === 'incremental' && error === undefined && typeof firstTotal === 'number' && uniqueSeen < firstTotal;
+    if (missedRows) rep.incomplete = true;
     let next: SyncState;
     if (error !== undefined) {
       rep.error = error;
@@ -189,7 +196,7 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       const nextRuns = mode === 'incremental' ? runs + 1 : 0;
       next = {
         ...base,
-        cursorAt: runStartedAt,
+        cursorAt: missedRows ? base.cursorAt : runStartedAt,
         runsSinceFullScan: nextRuns,
         lastRunAt: runStartedAt,
         lastSuccessAt: runStartedAt,
