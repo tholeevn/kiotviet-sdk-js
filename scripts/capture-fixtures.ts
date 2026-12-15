@@ -1,0 +1,308 @@
+// Captures redacted API fixtures from a KiotViet TEST store.
+//   Read-only:   KIOTVIET_CLIENT_ID=... KIOTVIET_CLIENT_SECRET=... KIOTVIET_RETAILER=... npx tsx scripts/capture-fixtures.ts
+//   With writes: add KIOTVIET_ALLOW_WRITES=1 KIOTVIET_CONFIRM_RETAILER=<same as KIOTVIET_RETAILER>
+// Writes touch only /customers and /orders. Every call goes through createHttp, which also
+// refuses writes to /invoices, /payments and /einvoices.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createTokenProvider, fetchAccessToken, type TokenProvider } from '../src/auth.js';
+import { KiotVietError } from '../src/errors.js';
+import { createHttp, type Query } from '../src/http.js';
+import { redact } from './redact.js';
+
+const FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'test', 'fixtures');
+const DAY_MS = 86_400_000;
+
+type Rec = Record<string, any>;
+type Seen = { status: number | null; headers: string[] };
+type Out = { ok: boolean; body: any; fixture: Rec };
+
+function need(name: string): string {
+  const v = process.env[name];
+  if (!v) {
+    console.error(`Missing env var ${name}`);
+    process.exit(1);
+  }
+  return v;
+}
+
+/** fetch wrapper remembering the status and response header NAMES (never values) of the latest response. */
+function recordingFetch(): { fetch: typeof fetch; last: Seen } {
+  const last: Seen = { status: null, headers: [] };
+  const f: typeof fetch = async (input, init) => {
+    last.status = null;
+    last.headers = [];
+    const res = await fetch(input, init);
+    last.status = res.status;
+    last.headers = [...res.headers.keys()].sort();
+    return res;
+  };
+  return { fetch: f, last };
+}
+
+function asRec(v: unknown): Rec {
+  return v && typeof v === 'object' ? (v as Rec) : {};
+}
+function listOf(v: unknown): Rec[] {
+  const d = Array.isArray(v) ? v : asRec(v).data;
+  return Array.isArray(d) ? (d as Rec[]) : [];
+}
+function idOf(v: unknown): number | undefined {
+  const r = asRec(v);
+  const id = r.id ?? asRec(r.data).id;
+  return typeof id === 'number' ? id : undefined;
+}
+function errorBody(e: unknown): Rec {
+  if (e instanceof KiotVietError) {
+    return { kind: e.kind, httpStatus: e.httpStatus, endpoint: e.endpoint, message: e.message, raw: e.raw };
+  }
+  return { kind: 'unknown', message: e instanceof Error ? e.message : String(e) };
+}
+
+function badTokenProvider(): TokenProvider {
+  return { getToken: async () => 'invalid', invalidate: () => undefined, secrets: () => [] };
+}
+
+async function main(): Promise<void> {
+  const startedAt = Date.now();
+  const clientId = need('KIOTVIET_CLIENT_ID');
+  const clientSecret = need('KIOTVIET_CLIENT_SECRET');
+  const retailer = need('KIOTVIET_RETAILER');
+  const writesRequested = process.env.KIOTVIET_ALLOW_WRITES === '1';
+  const confirmed = process.env.KIOTVIET_CONFIRM_RETAILER === retailer;
+
+  mkdirSync(FIXTURE_DIR, { recursive: true });
+  const written: string[] = [];
+  const save = (name: string, content: unknown): void => {
+    writeFileSync(join(FIXTURE_DIR, `${name}.json`), JSON.stringify(redact(content), null, 2) + '\n');
+    written.push(`${name}.json`);
+  };
+
+  const rec = recordingFetch();
+  const tokens = createTokenProvider({ clientId, clientSecret });
+  const http = createHttp({ tokens, retailer, fetch: rec.fetch });
+
+  /** Runs one call and builds its fixture (errors are content, never thrown). Does not save. */
+  async function run(query: Query | undefined, call: () => Promise<unknown>, reqBody?: unknown): Promise<Out> {
+    let ok = true;
+    let body: unknown;
+    let error: Rec | undefined;
+    try {
+      body = await call();
+    } catch (e) {
+      ok = false;
+      error = errorBody(e);
+    }
+    const fixture: Rec = {
+      _http: rec.last.status ?? error?.httpStatus ?? null,
+      _query: query ?? null,
+      _headers: [...rec.last.headers],
+    };
+    if (reqBody !== undefined) fixture._requestBody = reqBody;
+    if (error) fixture.error = error;
+    else fixture.body = body;
+    return { ok, body, fixture };
+  }
+  async function cap(name: string, query: Query | undefined, call: () => Promise<unknown>, reqBody?: unknown): Promise<Out> {
+    const o = await run(query, call, reqBody);
+    save(name, o.fixture);
+    return o;
+  }
+  const get = (name: string, path: string, query?: Query): Promise<Out> => cap(name, query, () => http.get(path, query));
+
+  // ---------- read-only ----------
+  const settings = await get('settings', '/settings');
+  const taxes = await get('taxes', '/tax/detail');
+  const branches = await get('branches', '/branches');
+  await get('users', '/users', { pageSize: 3 });
+  await get('sale-channels', '/salechannel');
+  await get('bank-accounts', '/BankAccounts', { pageSize: 3 });
+
+  await get('products-page', '/products', { pageSize: 3, includeInventory: true });
+  await get('products-recent', '/products', { orderBy: 'modifiedDate', orderDirection: 'Desc', pageSize: 3 });
+  await get('products-modified', '/products', {
+    lastModifiedFrom: new Date(Date.now() - 7 * DAY_MS),
+    includeRemoveIds: true,
+    pageSize: 3,
+  });
+
+  const t0 = Date.now();
+  const big = await run({ pageSize: 100 }, () => http.get('/products', { pageSize: 100 }));
+  const bigList = listOf(big.body);
+  save('products-pagesize-100', {
+    _http: big.fixture._http,
+    _query: { pageSize: 100 },
+    _headers: big.fixture._headers,
+    count: bigList.length,
+    total: asRec(big.body).total ?? null,
+    ms: Date.now() - t0,
+  });
+
+  const detailSrc = bigList.find((p) => p.masterUnitId != null || p.masterProductId != null) ?? bigList[0];
+  if (detailSrc && typeof detailSrc.id === 'number') await get('product-detail', `/products/${detailSrc.id}`);
+
+  await get('customers-page', '/customers', { pageSize: 3 });
+  const ordersPage = await get('orders-page', '/orders', {
+    pageSize: 10,
+    includeOrderDelivery: true,
+    includePayment: true,
+  });
+  const invoices = await get('invoices-page', '/invoices', { pageSize: 5 });
+  const invWithOrder = listOf(invoices.body).find((i) => typeof i.orderId === 'number');
+  if (invWithOrder) await get('invoices-by-order', '/invoices', { orderId: invWithOrder.orderId });
+
+  const bad = createHttp({ tokens: badTokenProvider(), retailer, fetch: rec.fetch });
+  await cap('bad-token', { pageSize: 1 }, () => bad.get('/products', { pageSize: 1 }));
+  {
+    const tokRec = recordingFetch();
+    const fixture: Rec = { _http: null, _query: null };
+    try {
+      fixture.body = await fetchAccessToken({ clientId, clientSecret: 'wrong-secret-for-test', fetch: tokRec.fetch });
+    } catch (e) {
+      fixture.error = errorBody(e);
+    }
+    fixture._http = tokRec.last.status ?? fixture.error?.httpStatus ?? null;
+    fixture._headers = tokRec.last.headers;
+    save('token-error', fixture);
+  }
+
+  // ---------- writes: orders and customers only ----------
+  if (!writesRequested) {
+    console.log('Read-only run. For writes set KIOTVIET_ALLOW_WRITES=1 and KIOTVIET_CONFIRM_RETAILER=<retailer>.');
+  } else if (!confirmed) {
+    console.log('Writes skipped: KIOTVIET_CONFIRM_RETAILER must equal KIOTVIET_RETAILER exactly.');
+  } else if (!settings.ok || !ordersPage.ok) {
+    console.log('Writes skipped: /settings or /orders is not readable, ordering may not be enabled on this store.');
+  } else {
+    const branchId = listOf(branches.body)[0]?.id;
+    const taxId = listOf(taxes.body)[0]?.taxId;
+    const product = bigList
+      .filter((p) => p.allowsSale === true && typeof p.basePrice === 'number' && typeof p.id === 'number')
+      .sort((a, b) => a.basePrice - b.basePrice)[0];
+    if (typeof branchId !== 'number' || !product) {
+      console.log('Writes skipped: need at least one branch and one sellable product.');
+    } else {
+      const created: Array<{ n: number; id: number }> = [];
+      try {
+        await writePhase(branchId, taxId, product);
+      } finally {
+        await cleanup();
+      }
+
+      async function writePhase(branch: number, tax: number | undefined, prod: Rec): Promise<void> {
+        const ts = Date.now();
+        const phone = `0900${String(ts).slice(-6)}`;
+
+        // customers
+        const cBody = { code: `HLTEST-C-${ts}`, name: 'Khach thu HL', contactNumber: phone };
+        const c = await cap('customer-create', undefined, () => http.post('/customers', cBody), cBody);
+        const orgBody = {
+          code: `HLTEST-C-${ts}-O`,
+          name: 'Cong ty thu HL',
+          type: 1,
+          organization: 'Cong ty thu HL',
+          taxCode: '0000000000',
+          addressEInvoice: 'Dia chi thu',
+        };
+        await cap('customer-create-org', undefined, () => http.post('/customers', orgBody), orgBody);
+
+        const custId = idOf(c.body);
+        if (custId !== undefined) {
+          const upBody = { ...cBody, emailEInvoice: 'user1@example.com' };
+          const up = await run(undefined, () => http.put(`/customers/${custId}`, upBody), upBody);
+          const after = await run(undefined, () => http.get(`/customers/${custId}`));
+          save('customer-update-einvoice', { update: up.fixture, get: after.fixture });
+        }
+        const phoneVariants: Array<[string, string]> = [
+          ['full', phone],
+          ['partial', phone.slice(-6)],
+          ['84', `84${phone.slice(1)}`],
+        ];
+        for (const [label, value] of phoneVariants) await get(`customers-by-phone-${label}`, '/customers', { contactNumber: value });
+
+        // orders
+        const line = { productId: prod.id, productCode: prod.code, quantity: 1, price: prod.basePrice };
+        const customer = custId !== undefined ? { customer: { id: custId } } : {};
+        const base = (n: number): Rec => ({
+          branchId: branch,
+          makeInvoice: false,
+          ...customer,
+          orderDetails: [line],
+          description: `[HL:HLTEST-${ts}-${n}] thu`,
+        });
+        const variants: Array<[number, string, Rec]> = [[1, 'order-create-min', base(1)]];
+        const noBranch = base(2);
+        delete noBranch.branchId;
+        variants.push([2, 'order-error-no-branch', noBranch]);
+        variants.push([3, 'order-error-bad-product', { ...base(3), orderDetails: [{ ...line, productId: 1, productCode: undefined }] }]);
+        if (prod.code) variants.push([4, 'order-create-customer-code', { ...base(4), customer: { code: cBody.code } }]);
+        variants.push([5, 'order-create-discount', { ...base(5), discount: 2000, orderDetails: [{ ...line, discount: 1000 }] }]);
+        if (typeof tax === 'number') {
+          variants.push([6, 'order-create-tax', { ...base(6), orderDetails: [{ ...line, OrderDetailTaxs: [{ taxId: tax }] }] }]);
+        }
+        variants.push([
+          7,
+          'order-create-delivery',
+          {
+            ...base(7),
+            orderDelivery: { receiver: 'Nguoi nhan thu', contactNumber: '0900000099', address: 'Dia chi giao thu', price: 30000 },
+          },
+        ]);
+        const head = `[HL:HLTEST-${ts}-8] `;
+        variants.push([8, 'order-create-longdesc', { ...base(8), description: head + 'x'.repeat(300 - head.length) }]);
+
+        for (const [n, name, body] of variants) {
+          const o = await cap(name, undefined, () => http.post('/orders', body), body);
+          const id = o.ok ? idOf(o.body) : undefined;
+          if (id !== undefined) created.push({ n, id });
+        }
+
+        for (const { n, id } of created) {
+          await get(`order-${n}-detail`, `/orders/${id}`);
+          await get(`order-${n}-invoices`, '/invoices', { orderId: id });
+        }
+        await get('orders-since', '/orders', { lastModifiedFrom: new Date(startedAt - 5 * 60_000), pageSize: 50 });
+
+        for (const { n, id } of created) {
+          await cap(`order-${n}-delete`, { IsVoidPayment: false }, () => http.delete(`/orders/${id}`, { IsVoidPayment: false }));
+        }
+        const first = created.find((x) => x.n === 1);
+        if (first) {
+          await cap('order-delete-again', { IsVoidPayment: false }, () =>
+            http.delete(`/orders/${first.id}`, { IsVoidPayment: false }),
+          );
+          await get('order-after-delete', `/orders/${first.id}`);
+        }
+      }
+
+      async function cleanup(): Promise<void> {
+        let removed = 0;
+        try {
+          const list = await http.get('/orders', { lastModifiedFrom: new Date(Date.now() - 7 * DAY_MS), pageSize: 100 });
+          for (const o of listOf(list)) {
+            const open = o.status !== 4 && !/hủy|huỷ|huy|cancel/i.test(String(o.statusValue ?? ''));
+            if (typeof o.id === 'number' && typeof o.description === 'string' && o.description.startsWith('[HL:HLTEST-') && open) {
+              try {
+                await http.delete(`/orders/${o.id}`, { IsVoidPayment: false });
+                removed++;
+              } catch {
+                // best effort
+              }
+            }
+          }
+        } catch {
+          // best effort
+        }
+        console.log(`Cleanup: removed ${removed} leftover test order(s).`);
+      }
+    }
+  }
+
+  console.log(written.join('\n'));
+}
+
+main().catch((e: unknown) => {
+  console.error(e instanceof Error ? e.message : 'capture failed');
+  process.exit(1);
+});
