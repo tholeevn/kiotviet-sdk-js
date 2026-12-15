@@ -227,12 +227,13 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
 
   // The invoice-to-order link is unverified live (sample invoices have an empty orderCode) and GET /orders/{id}
   // carries no embedded invoice reference, so GET /invoices?orderId= is the only source used here.
-  async function invoicing(orderId: number): Promise<OrderInvoicing> {
+  async function invoicing(orderId: number): Promise<OrderInvoicing & { unfiltered: KiotVietInvoice[] }> {
     assertOrderId(orderId);
     const order = await detail(`/orders/${orderId}`, normalizeOrder);
-    const r = summarizeInvoicing(order, await invoicesOf(orderId));
+    const unfiltered = await invoicesOf(orderId);
+    const r = summarizeInvoicing(order, unfiltered);
     for (const w of r.warnings) ctx.warn?.(w);
-    return r;
+    return { ...r, unfiltered };
   }
 
   return {
@@ -390,7 +391,10 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
       return out;
     },
 
-    getOrderInvoicing: (orderId) => invoicing(orderId),
+    async getOrderInvoicing(orderId) {
+      const { unfiltered: _u, ...r } = await invoicing(orderId);
+      return r;
+    },
 
     /**
      * Not atomic: an invoice created in the KiotViet UI between the check and the DELETE is an inherent race.
@@ -398,11 +402,13 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
      */
     async cancelOrder(id, opts = {}) {
       const state = await invoicing(id);
-      if (state.activeInvoice) {
+      // Decide on the unfiltered list: the ownership filter must never let a real active invoice through to DELETE.
+      const blocking = state.unfiltered.find((i) => i.status.stage !== 'cancelled');
+      if (blocking) {
         throw new KiotVietError(`order ${id} has an active invoice; cancel the invoice in KiotViet first`, {
           kind: 'conflict',
           endpoint: `/orders/${id}`,
-          existing: state.activeInvoice,
+          existing: blocking,
         });
       }
       if (state.order.status.stage === 'cancelled') return { alreadyCancelled: true };

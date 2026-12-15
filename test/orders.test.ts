@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createKiotVietClient, type KiotVietClientOptions } from '../src/client.js';
 import { KiotVietError } from '../src/errors.js';
@@ -277,6 +277,14 @@ describe('cancelOrder', () => {
     expect(e.kind).toBe('conflict');
     expect((e.existing as { id: number }).id).toBe(11);
     expect(api().some((c) => c.init.method === 'DELETE')).toBe(false);
+  });
+
+  it('blocks cancel on an active invoice even when its orderCode mismatches', async () => {
+    const { client, api } = setup([{ json: rawOrder({ id: 55, code: 'DH55' }) }, list([rawInvoice({ id: 11, orderCode: 'OTHER' })]), del]);
+    const e = await errOf(client.cancelOrder(55));
+    expect(e.kind).toBe('conflict');
+    expect((e.existing as { id: number }).id).toBe(11);
+    expect(api().filter((c) => c.init.method === 'DELETE')).toHaveLength(0);
   });
 
   it('does not delete an already cancelled order', async () => {
