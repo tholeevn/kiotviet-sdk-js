@@ -1,5 +1,5 @@
 import { KiotVietError } from './errors.js';
-import { formatDescription } from './normalize/common.js';
+import { formatDescription, toKvPhone, toPhoneE164 } from './normalize/common.js';
 import { formatKvTime } from './time.js';
 import type { KiotVietInvoice, KiotVietOrder, KiotVietWarning } from './types.js';
 
@@ -14,6 +14,7 @@ export type CreateOrderInput = {
     product: { id: number } | { code: string };
     quantity: number;
     unitPrice: number;
+    /** VND amount. Meaning for quantity > 1 is unverified (per unit per the spec vs whole line); `expectedTotal` is the safety net. */
     discount?: number;
     note?: string;
     taxId?: number;
@@ -111,7 +112,7 @@ export function validateOrderInput(input: CreateOrderInput, defaults: OrderDefau
   });
   if (input.orderDiscount !== undefined) money(input.orderDiscount, 'orderDiscount');
   if (input.expectedTotal !== undefined && !Number.isFinite(input.expectedTotal)) bad('expectedTotal must be a number');
-  if (input.purchaseDate !== undefined && Number.isNaN(input.purchaseDate.getTime())) bad('purchaseDate is invalid');
+  if (input.purchaseDate !== undefined && (!(input.purchaseDate instanceof Date) || Number.isNaN(input.purchaseDate.getTime()))) bad('purchaseDate is invalid');
   if (formatDescription(input.reference, input.note).length > MAX_DESCRIPTION) {
     bad(`reference and note together must be at most ${MAX_DESCRIPTION} characters`);
   }
@@ -120,6 +121,7 @@ export function validateOrderInput(input: CreateOrderInput, defaults: OrderDefau
     for (const k of ['receiver', 'phone', 'address'] as const) {
       if (typeof d[k] !== 'string' || d[k].trim() === '') bad(`delivery.${k} is required`);
     }
+    if (toPhoneE164(d.phone) === null) bad('delivery.phone is not a valid Vietnamese number');
     if (d.fee !== undefined) money(d.fee, 'delivery.fee');
     if (d.weightGrams !== undefined && (!Number.isFinite(d.weightGrams) || d.weightGrams < 0)) {
       bad('delivery.weightGrams must be a non-negative number');
@@ -128,7 +130,7 @@ export function validateOrderInput(input: CreateOrderInput, defaults: OrderDefau
   const p = input.prepayment;
   if (p) {
     money(p.amount, 'prepayment.amount');
-    if (!(p.method in METHODS)) bad('prepayment.method must be cash, card or transfer');
+    if (typeof p.method !== 'string' || !Object.hasOwn(METHODS, p.method)) bad('prepayment.method must be cash, card or transfer');
     if (p.bankAccountId !== undefined) posId(p.bankAccountId, 'prepayment.bankAccountId');
   }
 }
@@ -160,7 +162,7 @@ export function buildOrderBody(input: CreateOrderInput, defaults: OrderDefaults,
     ? clean({
         // receiver/contactNumber/address/price verified live (order-create-delivery.json); the rest follow the docs.
         receiver: d.receiver,
-        contactNumber: d.phone,
+        contactNumber: toKvPhone(toPhoneE164(d.phone) ?? d.phone),
         address: d.address,
         locationName: d.locationName,
         wardName: d.wardName,
@@ -193,9 +195,19 @@ export function assertOrderId(id: number): void {
 }
 
 /** An invoice counts as active unless it is known to be cancelled (unknown stages are treated as active). */
-export function summarizeInvoicing(order: KiotVietOrder, invoices: KiotVietInvoice[]): OrderInvoicing {
-  const active = invoices.filter((i) => i.status.stage !== 'cancelled').sort((a, b) => a.id - b.id);
+export function summarizeInvoicing(order: KiotVietOrder, all: KiotVietInvoice[]): OrderInvoicing {
   const warnings: KiotVietWarning[] = [];
+  // The invoice-to-order link is unverified live: drop invoices that clearly belong to another order.
+  const invoices = all.filter((i) => {
+    const rawCode = (i.raw as { orderCode?: unknown } | null)?.orderCode;
+    const codeBad = typeof rawCode === 'string' && rawCode !== '' && rawCode !== order.code;
+    const idBad = i.orderId !== null && i.orderId !== order.id;
+    if (codeBad || idBad) {
+      warnings.push({ code: 'invoice_order_mismatch', detail: `invoice ${i.id} does not belong to order ${order.id}` });
+    }
+    return !(codeBad || idBad);
+  });
+  const active = invoices.filter((i) => i.status.stage !== 'cancelled').sort((a, b) => a.id - b.id);
   if (active.length > 1) {
     warnings.push({ code: 'multiple_active_invoices', detail: `order ${order.id}: ${active.map((i) => i.id).join(', ')}` });
   }

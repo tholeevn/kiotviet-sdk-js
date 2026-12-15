@@ -1,15 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createKiotVietClient, type KiotVietClientOptions } from '../src/client.js';
 import { KiotVietError } from '../src/errors.js';
 import { buildOrderBody, validateOrderInput, type CreateOrderInput } from '../src/orders.js';
-import { fakeFetch, type FakeResponse } from './helpers/fake-fetch.js';
+import { fakeFetch, type FakeCall, type FakeResponse } from './helpers/fake-fetch.js';
 import { rawInvoice, rawOrder } from './helpers/builders.js';
 
 const TOKEN: FakeResponse = { json: { access_token: 'TKN', expires_in: 86400 } };
 const fixtureFile = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8'));
 const NOW = new Date('2026-12-15T01:00:00Z');
 const DEFAULTS = { branchId: 9, soldById: 4 };
+
+const tracked: FakeCall[][] = [];
 
 function setup(responses: FakeResponse[], extra: Partial<KiotVietClientOptions> = {}) {
   const f = fakeFetch([TOKEN, ...responses]);
@@ -25,6 +27,7 @@ function setup(responses: FakeResponse[], extra: Partial<KiotVietClientOptions> 
     ...extra,
   });
   const api = () => f.calls.slice(1);
+  tracked.push(f.calls);
   return { client, api };
 }
 
@@ -154,7 +157,7 @@ describe('createOrder', () => {
   });
 
   it('warns on total mismatch and never deletes', async () => {
-    const { client, api } = setup([{ json: rawOrder({ id: 55, total: 285000 }) }]);
+    const { client, api } = setup([{ json: rawOrder({ id: 55, total: 285000, totalPayment: 100000 }) }]);
     const r = await client.createOrder({ ...full, expectedTotal: 290000 });
     expect(r.warnings.map((w) => w.code)).toEqual(['total_mismatch']);
     expect(api()).toHaveLength(1);
@@ -296,10 +299,16 @@ describe('cancelOrder', () => {
     expect(b.api()[2]?.url).toContain('/orders/55?IsVoidPayment=true');
   });
 
-  it('treats a 404 order as already cancelled', async () => {
+  it('lets a 404 order propagate as not_found and never deletes', async () => {
     const { client, api } = setup([{ status: 404, json: 0 }]);
-    expect(await client.cancelOrder(55)).toEqual({ alreadyCancelled: true });
+    expect((await errOf(client.cancelOrder(55))).kind).toBe('not_found');
     expect(api()).toHaveLength(1);
+  });
+
+  it('does not swallow a 404 from the invoices list', async () => {
+    const { client, api } = setup([{ json: rawOrder({ id: 55 }) }, { status: 404, json: 0 }]);
+    expect((await errOf(client.cancelOrder(55))).kind).toBe('not_found');
+    expect(api().some((c) => c.init.method === 'DELETE')).toBe(false);
   });
 
   it('keeps an uncertain DELETE uncertain', async () => {
@@ -319,22 +328,60 @@ describe('cancelOrder', () => {
   });
 });
 
-describe('invoice safety', () => {
-  it('never writes to /invoices or /payments', async () => {
-    const { client, api } = setup([
-      { json: rawOrder({ id: 55 }) },
-      list([]),
-      { json: { message: 'ok' } },
-      { json: rawOrder({ id: 56 }) },
-      list([]),
+describe('post-create failures', () => {
+  it('reports a 200 response without an id as uncertain after one request', async () => {
+    const { client, api } = setup([{ json: { message: 'ok' } }]);
+    const e = await errOf(client.createOrder(min));
+    expect(e.kind).toBe('uncertain');
+    expect(e.raw).toEqual({ message: 'ok' });
+    expect(api()).toHaveLength(1);
+  });
+
+  it('survives a throwing onWarning', async () => {
+    const { client, api } = setup([{ json: rawOrder({ id: 55, total: 285000, totalPayment: 100000 }) }], {
+      onWarning: () => {
+        throw new Error('boom');
+      },
+    });
+    const r = await client.createOrder({ ...min, expectedTotal: 290000 });
+    expect(r.warnings.map((w) => w.code)).toEqual(['total_mismatch']);
+    expect(api()).toHaveLength(1);
+  });
+
+  it('collects normalizer warnings and a payment mismatch', async () => {
+    const seen: string[] = [];
+    const { client } = setup([{ json: rawOrder({ id: 55, total: 1000.4, totalPayment: 0 }) }], { onWarning: (w) => seen.push(w.code) });
+    const r = await client.createOrder({ ...min, prepayment: { amount: 500, method: 'cash' } });
+    expect(r.warnings.map((w) => w.code).sort()).toEqual(['non_integer_money', 'payment_mismatch']);
+    expect(seen.sort()).toEqual(['non_integer_money', 'payment_mismatch']);
+  });
+});
+
+describe('invoice ownership and input checks', () => {
+  it('excludes invoices belonging to another order', async () => {
+    const { client } = setup([
+      { json: rawOrder({ id: 55, code: 'DH55' }) },
+      list([rawInvoice({ id: 1, orderCode: 'DH99' }), rawInvoice({ id: 2, orderCode: 'DH55' }), rawInvoice({ id: 3, orderCode: '', orderId: 77 })]),
     ]);
-    await client.cancelOrder(55);
-    await client.createOrder(min).catch(() => undefined);
-    await client.getOrderInvoicing(56).catch(() => undefined);
-    for (const c of api()) {
-      const path = new URL(c.url).pathname;
-      if (/^\/(invoices|payments)/.test(path)) expect(c.init.method ?? 'GET').toBe('GET');
-    }
-    expect(api().some((c) => c.init.method !== 'GET' && /\/(invoices|payments)/.test(c.url))).toBe(false);
+    const r = await client.getOrderInvoicing(55);
+    expect(r.invoices.map((i) => i.id)).toEqual([2]);
+    expect(r.warnings.filter((w) => w.code === 'invoice_order_mismatch')).toHaveLength(2);
+  });
+
+  it('validates delivery phone, method and purchaseDate', () => {
+    const d = { receiver: 'B', address: 'x' };
+    expect(kind(() => validateOrderInput({ ...min, delivery: { ...d, phone: '123' } }, DEFAULTS))).toBe('validation');
+    expect(kind(() => validateOrderInput({ ...min, prepayment: { amount: 1, method: 'toString' as never } }, DEFAULTS))).toBe('validation');
+    expect(kind(() => validateOrderInput({ ...min, purchaseDate: new Date('x') }, DEFAULTS))).toBe('validation');
+    expect(buildOrderBody({ ...min, delivery: { ...d, phone: '+84 912 345 678' } }, DEFAULTS, NOW).orderDelivery).toMatchObject({ contactNumber: '0912345678' });
+  });
+});
+
+describe('invoice safety', () => {
+  it('no request in this whole file was a write to /invoices, /payments or /einvoices', () => {
+    const calls = tracked.flat();
+    expect(calls.length).toBeGreaterThan(20);
+    const bad = calls.filter((c) => (c.init.method ?? 'GET') !== 'GET' && /^\/(invoices|payments|einvoices)/i.test(new URL(c.url).pathname));
+    expect(bad).toEqual([]);
   });
 });

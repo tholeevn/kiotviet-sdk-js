@@ -152,7 +152,18 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
     sleep: o.sleep,
     now: nowMs,
   });
-  const ctx: NormalizeContext = { retailer: o.retailer, warn: o.onWarning };
+  const onWarning = o.onWarning;
+  // A throwing user callback must never break a call (especially after a write has been sent).
+  const safeWarn = onWarning
+    ? (w: KiotVietWarning) => {
+        try {
+          onWarning(w);
+        } catch {
+          /* ignored */
+        }
+      }
+    : undefined;
+  const ctx: NormalizeContext = { retailer: o.retailer, warn: safeWarn };
 
   function toPage<T>(
     raw: { data: unknown[]; removedIds: number[]; total: number | null },
@@ -335,14 +346,32 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
       validateOrderInput(input, o.defaults);
       const body = buildOrderBody(input, o.defaults ?? {}, (nowDate ?? (() => new Date()))());
       const res = await http.post<unknown>('/orders', body);
-      const order = normalizeOrder(unwrap(res, '/orders'), ctx);
-      const warnings: KiotVietWarning[] = [];
-      if (input.expectedTotal !== undefined && input.expectedTotal !== order.total) {
-        const w: KiotVietWarning = { code: 'total_mismatch', detail: `expected ${input.expectedTotal}, KiotViet total ${order.total}` };
-        warnings.push(w);
-        ctx.warn?.(w);
+      // The order may already exist from here on: any failure is reported as uncertain so the app looks it up by
+      // reference instead of resending.
+      try {
+        const warnings: KiotVietWarning[] = [];
+        const wctx: NormalizeContext = {
+          retailer: o.retailer,
+          warn: (w) => {
+            warnings.push(w);
+            safeWarn?.(w);
+          },
+        };
+        const order = normalizeOrder(unwrap(res, '/orders'), wctx);
+        const add = (w: KiotVietWarning) => wctx.warn?.(w);
+        if (input.expectedTotal !== undefined && input.expectedTotal !== order.total) {
+          add({ code: 'total_mismatch', detail: `expected ${input.expectedTotal}, KiotViet total ${order.total}` });
+        }
+        if (input.prepayment && input.prepayment.amount !== order.totalPayment) {
+          add({ code: 'payment_mismatch', detail: `prepayment ${input.prepayment.amount}, KiotViet totalPayment ${order.totalPayment}` });
+        }
+        return { id: order.id, code: order.code, reference: input.reference, status: order.status, total: order.total, warnings, raw: res };
+      } catch (e) {
+        throw new KiotVietError(
+          `POST /orders was sent but its response could not be processed (${e instanceof Error ? e.message : 'unknown error'}); the order may exist, look it up with findOrderByReference before retrying`,
+          { kind: 'uncertain', endpoint: '/orders', raw: res },
+        );
       }
-      return { id: order.id, code: order.code, reference: input.reference, status: order.status, total: order.total, warnings, raw: res };
     },
 
     async findOrderByReference(reference, q) {
@@ -363,14 +392,12 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
 
     getOrderInvoicing: (orderId) => invoicing(orderId),
 
+    /**
+     * Not atomic: an invoice created in the KiotViet UI between the check and the DELETE is an inherent race.
+     * A not_found order is a wrong id (a deleted order still reads as status 4), so it propagates.
+     */
     async cancelOrder(id, opts = {}) {
-      let state: OrderInvoicing;
-      try {
-        state = await invoicing(id);
-      } catch (e) {
-        if (e instanceof KiotVietError && e.kind === 'not_found') return { alreadyCancelled: true };
-        throw e;
-      }
+      const state = await invoicing(id);
       if (state.activeInvoice) {
         throw new KiotVietError(`order ${id} has an active invoice; cancel the invoice in KiotViet first`, {
           kind: 'conflict',
