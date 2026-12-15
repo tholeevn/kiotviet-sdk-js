@@ -228,6 +228,17 @@ describe('invoice/payment write block', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each(['/invoices?x=1', '/invoices#x', '/./invoices', '/orders/../invoices', '\\invoices', '//invoices', '/%69nvoices', 'invoices', '/orders/%2e%2e/invoices'])(
+    'refuses path variant %s',
+    async (p) => {
+      const { http, calls } = setup([{ json: {} }]);
+      for (const run of [() => http.post(p, {}), () => http.put(p, {}), () => http.delete(p)]) {
+        expect((await fail(run())).kind).toBe('config');
+      }
+      expect(calls).toHaveLength(0);
+    },
+  );
+
   it('does not block lookalike paths', async () => {
     const { http, calls } = setup([{ json: {} }]);
     await http.post('/invoicesx', {});
@@ -264,6 +275,73 @@ describe('GET rate limit', () => {
   });
 });
 
+describe('hardening', () => {
+  it('does not leak a token prefix cut by truncation', async () => {
+    const text = 'a'.repeat(490) + 'TOKEN-ONE' + 'b'.repeat(50);
+    const { http } = setup([{ status: 502, text }], { maxRetries: 0 });
+    const e = await fail(http.get('/x'));
+    expect(String(e.raw)).not.toContain('TOKEN-O');
+    expect(String(e.raw)).not.toContain('TOKEN');
+  });
+
+  it('wraps abort during sleep as network', async () => {
+    const ac = new AbortController();
+    const f = fakeFetch([{ status: 503 }]);
+    const http = createHttp({
+      tokens: fakeTokens(),
+      retailer: 's',
+      fetch: f.fetch,
+      sleep: async (_ms, signal) => {
+        ac.abort();
+        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      },
+    });
+    expect((await fail(http.get('/x', undefined, { signal: ac.signal }))).kind).toBe('network');
+  });
+
+  it('wraps abort during rate-limit wait as network', async () => {
+    const f = fakeFetch([{ json: {} }]);
+    const http = createHttp({
+      tokens: fakeTokens(),
+      retailer: 's',
+      fetch: f.fetch,
+      getRateLimitPerHour: 1,
+      now: () => 0,
+      sleep: async () => {
+        throw new DOMException('aborted', 'AbortError');
+      },
+    });
+    await http.get('/a');
+    expect((await fail(http.get('/b'))).kind).toBe('network');
+  });
+
+  it('enforces the hourly limit under parallel GETs', async () => {
+    let t = 0;
+    const sentAt: number[] = [];
+    const sleeps: number[] = [];
+    const f = fakeFetch([{ json: {} }]);
+    const http = createHttp({
+      tokens: fakeTokens(),
+      retailer: 's',
+      getRateLimitPerHour: 2,
+      now: () => t,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        t += ms;
+      },
+      fetch: (async (...a: Parameters<typeof fetch>) => {
+        sentAt.push(t);
+        return f.fetch(...a);
+      }) as typeof fetch,
+    });
+    await Promise.all([http.get('/a'), http.get('/b'), http.get('/c'), http.get('/d')]);
+    expect(sentAt).toHaveLength(4);
+    // only the 3rd request waits; the 4th is admitted in the fresh window, never more than 2 per window
+    expect(sleeps).toEqual([3_600_000]);
+    expect(t).toBe(3_600_000);
+  });
+});
+
 describe('no secret leaks', () => {
   const leak = 'TOKEN-ONE and TOKEN-TWO and CS-long-secret';
   const cases: [string, (h: ReturnType<typeof setup>['http']) => Promise<unknown>, FakeResponse[]][] = [
@@ -273,6 +351,14 @@ describe('no secret leaks', () => {
     ['post network', (h) => h.post('/orders', {}), [{ throws: new TypeError(leak) }]],
     ['get network', (h) => h.get('/x'), [{ throws: new TypeError(leak) }]],
     ['post 401x2', (h) => h.post('/orders', {}), [{ status: 401, json: { message: leak } }]],
+    ['get timeout', (h) => h.get('/x'), [{ throws: new DOMException(leak, 'TimeoutError') }]],
+    ['post timeout', (h) => h.post('/orders', {}), [{ throws: new DOMException(leak, 'TimeoutError') }]],
+    ['get 429', (h) => h.get('/x'), [{ status: 429, json: { message: leak } }]],
+    ['post 429', (h) => h.post('/orders', {}), [{ status: 429, text: leak }]],
+    ['get 401x2', (h) => h.get('/x'), [{ status: 401, text: leak }]],
+    ['delete 500', (h) => h.delete('/orders/1'), [{ status: 500, json: { message: leak } }]],
+    ['config', (h) => h.post('/invoices/' + leak.replace(/ /g, ''), {}), [{ json: {} }]],
+    ['config path', (h) => h.post('/invoices', {}), [{ json: {} }]],
     ['payload', (h) => h.get('/x'), [{ status: 200, text: leak }]],
   ];
   it.each(cases)('%s', async (_n, run, responses) => {

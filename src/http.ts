@@ -31,7 +31,7 @@ export type HttpOptions = {
 const DEFAULT_BASE_URL = 'https://public.kiotapi.com';
 const WINDOW_MS = 3_600_000;
 const MAX_RETRY_AFTER_MS = 60_000;
-const BLOCKED_WRITE = /^\/(invoices|payments|einvoices)(\/|$)/i;
+const BLOCKED_WRITE = /^\/+(invoices|payments|einvoices)(\/|$)/i;
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -95,14 +95,32 @@ export function createHttp(o: HttpOptions): Http {
     });
   }
 
-  async function takeGetSlot(signal?: AbortSignal): Promise<void> {
-    const t = now();
-    getTimes = getTimes.filter((x) => x > t - WINDOW_MS);
-    if (getTimes.length >= perHour) {
-      const oldest = getTimes[0] ?? t;
-      await sleep(Math.max(0, oldest + WINDOW_MS - t), signal);
+  async function sleepSafe(ms: number, path: string, signal?: AbortSignal): Promise<void> {
+    try {
+      await sleep(ms, signal);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      throw err('network', `GET ${path} aborted while waiting: ${m}`, path);
     }
-    getTimes.push(now());
+  }
+
+  // Admissions are serialised so concurrent GETs cannot all claim the same free slots.
+  let gate: Promise<void> = Promise.resolve();
+  function takeGetSlot(path: string, signal?: AbortSignal): Promise<void> {
+    const run = gate.then(async () => {
+      getTimes = getTimes.filter((x) => x > now() - WINDOW_MS);
+      if (getTimes.length >= perHour) {
+        const t = now();
+        const oldest = getTimes[0] ?? t;
+        await sleepSafe(Math.max(0, oldest + WINDOW_MS - t), path, signal);
+        getTimes = getTimes.filter((x) => x > now() - WINDOW_MS);
+        // The waited-for slot has expired by definition (also under a frozen test clock).
+        if (getTimes.length >= perHour) getTimes.shift();
+      }
+      getTimes.push(now());
+    });
+    gate = run.catch(() => undefined);
+    return run;
   }
 
   async function request(
@@ -113,10 +131,23 @@ export function createHttp(o: HttpOptions): Http {
     ro: RequestOptions = {},
   ): Promise<unknown> {
     const isGet = method === 'GET';
-    if (!isGet && BLOCKED_WRITE.test(path)) {
-      throw err('config', `writes to ${path} are blocked by this client`, path);
+    if (!isGet) {
+      const odd =
+        !/^\/(?!\/)/.test(path) || /[?#\\%]/.test(path) || path.split('/').some((seg) => seg === '.' || seg === '..');
+      if (odd) throw err('config', `unsafe write path ${path} refused by this client`, path);
     }
     const url = `${baseUrl}${path}${buildQuery(query)}`;
+    if (!isGet) {
+      let norm = new URL(url).pathname;
+      try {
+        norm = decodeURIComponent(norm);
+      } catch {
+        /* keep undecoded */
+      }
+      if (BLOCKED_WRITE.test(norm.replace(/\/+/g, '/')) || BLOCKED_WRITE.test(path)) {
+        throw err('config', `writes to ${path} are blocked by this client`, path);
+      }
+    }
     const hasBody = body !== undefined;
     let attempt = 0;
     let refreshed = false;
@@ -125,7 +156,7 @@ export function createHttp(o: HttpOptions): Http {
       (isGet ? retryAfterMs(retryAfter) : null) ?? 1000 * 2 ** attempt + Math.floor(random() * 250);
 
     for (;;) {
-      if (isGet) await takeGetSlot(ro.signal);
+      if (isGet) await takeGetSlot(path, ro.signal);
       const token = await o.tokens.getToken();
       const timeout = AbortSignal.timeout(ro.timeoutMs ?? defaultTimeout);
       const signal = ro.signal ? AbortSignal.any([timeout, ro.signal]) : timeout;
@@ -146,7 +177,7 @@ export function createHttp(o: HttpOptions): Http {
         const m = e instanceof Error ? e.message : String(e);
         if (!isGet) throw err('uncertain', `${method} ${path} outcome unknown: ${m}`, path);
         if (ro.signal?.aborted || attempt >= maxRetries) throw err('network', `${method} ${path} failed: ${m}`, path);
-        await sleep(retryDelay(null), ro.signal);
+        await sleepSafe(retryDelay(null), path, ro.signal);
         attempt++;
         continue;
       }
@@ -160,7 +191,7 @@ export function createHttp(o: HttpOptions): Http {
           isJson = false;
         }
       }
-      const raw = isJson ? parsed : text.slice(0, 500);
+      const raw = isJson ? parsed : scrub(text, o.tokens.secrets()).slice(0, 500);
       const detail = extractMessage(parsed) ?? `HTTP ${res.status}`;
 
       if (res.ok) {
@@ -179,7 +210,7 @@ export function createHttp(o: HttpOptions): Http {
 
       const retryable = res.status === 429 || res.status >= 500;
       if (isGet && retryable && attempt < maxRetries) {
-        await sleep(retryDelay(res.headers.get('retry-after')), ro.signal);
+        await sleepSafe(retryDelay(res.headers.get('retry-after')), path, ro.signal);
         attempt++;
         continue;
       }
