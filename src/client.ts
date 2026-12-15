@@ -1,4 +1,5 @@
 import { buildCustomerBody, validateCustomerInput, validateMergedOrganization, type CustomerInput, type UpdateCustomerInput } from './customers.js';
+import { assertOrderId, buildOrderBody, summarizeInvoicing, validateOrderInput, validateReference, type CreateOrderInput, type CreatedOrder, type OrderInvoicing } from './orders.js';
 import { createTokenProvider, type TokenCache } from './auth.js';
 import { KiotVietError, KiotVietPayloadError } from './errors.js';
 import { createHttp, type Query } from './http.js';
@@ -85,7 +86,10 @@ export interface KiotVietClient {
   findCustomers(q: { phone: string } | { code: string }): Promise<KiotVietCustomer[]>;
   createCustomer(input: CustomerInput): Promise<KiotVietCustomer>;
   updateCustomer(id: number, input: UpdateCustomerInput): Promise<KiotVietCustomer>;
-  // Order write methods are added to this interface by later tasks.
+  createOrder(input: CreateOrderInput): Promise<CreatedOrder>;
+  findOrderByReference(reference: string, o: { since: Date }): Promise<KiotVietOrder[]>;
+  getOrderInvoicing(orderId: number): Promise<OrderInvoicing>;
+  cancelOrder(id: number, o?: { voidPayments?: boolean }): Promise<{ alreadyCancelled: boolean }>;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -196,6 +200,30 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
 
   const code = (c: string) => encodeURIComponent(c);
 
+  async function invoicesOf(orderId: number): Promise<KiotVietInvoice[]> {
+    const out: KiotVietInvoice[] = [];
+    for await (const p of paged('/invoices', normalizeInvoice, { orderId }, {}, false)) {
+      const bad = p.failures[0];
+      if (bad) {
+        throw new KiotVietPayloadError(`invoice ${bad.id ?? '?'} of order ${orderId} could not be read: ${bad.reason}`, {
+          endpoint: '/invoices',
+        });
+      }
+      out.push(...p.items);
+    }
+    return out;
+  }
+
+  // The invoice-to-order link is unverified live (sample invoices have an empty orderCode) and GET /orders/{id}
+  // carries no embedded invoice reference, so GET /invoices?orderId= is the only source used here.
+  async function invoicing(orderId: number): Promise<OrderInvoicing> {
+    assertOrderId(orderId);
+    const order = await detail(`/orders/${orderId}`, normalizeOrder);
+    const r = summarizeInvoicing(order, await invoicesOf(orderId));
+    for (const w of r.warnings) ctx.warn?.(w);
+    return r;
+  }
+
   return {
     retailer: o.retailer,
 
@@ -301,18 +329,58 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
       return paged('/orders', normalizeOrder, base, { signal: q.signal }, false);
     },
 
-    async listInvoicesByOrder(orderId) {
-      const out: KiotVietInvoice[] = [];
-      for await (const p of paged('/invoices', normalizeInvoice, { orderId }, {}, false)) {
+    listInvoicesByOrder: (orderId) => invoicesOf(orderId),
+
+    async createOrder(input) {
+      validateOrderInput(input, o.defaults);
+      const body = buildOrderBody(input, o.defaults ?? {}, (nowDate ?? (() => new Date()))());
+      const res = await http.post<unknown>('/orders', body);
+      const order = normalizeOrder(unwrap(res, '/orders'), ctx);
+      const warnings: KiotVietWarning[] = [];
+      if (input.expectedTotal !== undefined && input.expectedTotal !== order.total) {
+        const w: KiotVietWarning = { code: 'total_mismatch', detail: `expected ${input.expectedTotal}, KiotViet total ${order.total}` };
+        warnings.push(w);
+        ctx.warn?.(w);
+      }
+      return { id: order.id, code: order.code, reference: input.reference, status: order.status, total: order.total, warnings, raw: res };
+    },
+
+    async findOrderByReference(reference, q) {
+      validateReference(reference);
+      if (!(q?.since instanceof Date) || Number.isNaN(q.since.getTime())) {
+        throw new KiotVietError('since must be a valid Date', { kind: 'validation' });
+      }
+      const out: KiotVietOrder[] = [];
+      for await (const p of paged('/orders', normalizeOrder, { lastModifiedFrom: q.since }, {}, false)) {
         const bad = p.failures[0];
         if (bad) {
-          throw new KiotVietPayloadError(`invoice ${bad.id ?? '?'} of order ${orderId} could not be read: ${bad.reason}`, {
-            endpoint: '/invoices',
-          });
+          throw new KiotVietPayloadError(`order ${bad.id ?? '?'} could not be read: ${bad.reason}`, { endpoint: '/orders' });
         }
-        out.push(...p.items);
+        out.push(...p.items.filter((x) => x.reference === reference));
       }
       return out;
+    },
+
+    getOrderInvoicing: (orderId) => invoicing(orderId),
+
+    async cancelOrder(id, opts = {}) {
+      let state: OrderInvoicing;
+      try {
+        state = await invoicing(id);
+      } catch (e) {
+        if (e instanceof KiotVietError && e.kind === 'not_found') return { alreadyCancelled: true };
+        throw e;
+      }
+      if (state.activeInvoice) {
+        throw new KiotVietError(`order ${id} has an active invoice; cancel the invoice in KiotViet first`, {
+          kind: 'conflict',
+          endpoint: `/orders/${id}`,
+          existing: state.activeInvoice,
+        });
+      }
+      if (state.order.status.stage === 'cancelled') return { alreadyCancelled: true };
+      await http.delete(`/orders/${id}`, { IsVoidPayment: opts.voidPayments === true });
+      return { alreadyCancelled: false };
     },
   };
 }
