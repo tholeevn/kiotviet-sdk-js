@@ -36,9 +36,11 @@ const isPlain = (v: object): boolean => {
   return p === Object.prototype || p === null;
 };
 
-/** Postgres rejects U+0000 in text and jsonb. Strips it from strings, array elements and plain-object keys/values. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/** Postgres rejects U+0000 in text and jsonb. Strips it (and replaces lone surrogates with U+FFFD) in strings, array elements and plain-object keys/values. */
 function stripNul(v: unknown): unknown {
-  if (typeof v === 'string') return v.includes('\u0000') ? v.replaceAll('\u0000', '') : v;
+  if (typeof v === 'string') return v.replaceAll('\u0000', '').replace(LONE_SURROGATE, '\uFFFD');
   if (Array.isArray(v)) return v.map(stripNul);
   if (v !== null && typeof v === 'object' && isPlain(v)) {
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [stripNul(k), stripNul(x)]));
@@ -117,7 +119,7 @@ const INV_COLS = ['retailer', 'product_id', 'branch_id', 'on_hand', 'reserved', 
 
 type Inv = { branchId: number; onHand: number; reserved: number; cost: number | null };
 const invKey = (inv: Inv[]): string =>
-  JSON.stringify([...inv].sort((a, b) => a.branchId - b.branchId).map((i) => [i.branchId, i.onHand, i.reserved, i.cost]));
+  JSON.stringify([...new Map(inv.map((i) => [i.branchId, i])).values()].sort((a, b) => a.branchId - b.branchId).map((i) => [i.branchId, i.onHand, i.reserved, i.cost]));
 
 const toNum = (v: unknown): number | null => {
   if (v === null || v === undefined) return null;
@@ -127,10 +129,17 @@ const toNum = (v: unknown): number | null => {
 };
 const toFloat = (v: unknown): number => Number(v);
 
+/** Reads a timestamptz independent of the host pool's type parsers: Date or ISO string; throws when unparsable. */
+const toDate = (v: unknown): Date | null => {
+  if (v === null || v === undefined) return null;
+  const d = v instanceof Date ? v : typeof v === 'string' || typeof v === 'number' ? new Date(v) : new Date(NaN);
+  if (Number.isNaN(d.getTime())) throw new KiotVietError('unparsable timestamp from database', { kind: 'unknown' });
+  return d;
+};
 const validDate = (v: unknown): Date | null => (v instanceof Date && !Number.isNaN(v.getTime()) ? v : null);
 
 /** Stable signed 64-bit key from (schema, retailer, resource). */
-function lockKey(schema: string, retailer: string, resource: string): string {
+export function lockKey(schema: string, retailer: string, resource: string): string {
   const d = createHash('sha256').update(JSON.stringify(['kiotviet', schema, retailer, resource])).digest();
   return d.readBigInt64BE(0).toString();
 }
@@ -200,7 +209,11 @@ export function createPostgresStore(pool: PgPoolLike, o: { schema?: string } = {
         `WHERE retailer = $1 AND id = $2 FOR UPDATE`;
 
       return tx(async (q) => {
-        for (const row of rows as ResourceRecord[Resource][]) {
+        // Stable lock order (retailer, id; stable for duplicates) so concurrent batches cannot deadlock.
+        const ordered = [...(rows as ResourceRecord[Resource][])].sort((x, y) =>
+          x.retailer < y.retailer ? -1 : x.retailer > y.retailer ? 1 : x.id - y.id,
+        );
+        for (const row of ordered) {
           const hash = contentHash(row.raw, OMIT[resource]);
           const vals = cols.map(([, get]) => stripNul(get({ ...row, __hash: hash })));
           const isProduct = resource === 'products';
@@ -216,7 +229,7 @@ export function createPostgresStore(pool: PgPoolLike, o: { schema?: string } = {
             if (!c) throw new KiotVietError('row vanished during upsert', { kind: 'unknown' });
             if (!c.is_removed) {
               const a = validDate((row as { modifiedAt?: unknown }).modifiedAt);
-              const b = validDate(c.modified_at);
+              const b = toDate(c.modified_at);
               if (a && b) write = a.getTime() >= b.getTime();
               else {
                 write = hash !== c.content_hash;
@@ -274,10 +287,10 @@ export function createPostgresStore(pool: PgPoolLike, o: { schema?: string } = {
       const state: SyncState = {
         retailer,
         resource,
-        cursorAt: s.cursor_at,
+        cursorAt: toDate(s.cursor_at),
         runsSinceFullScan: Number(s.runs_since_full_scan),
-        lastRunAt: s.last_run_at,
-        lastSuccessAt: s.last_success_at,
+        lastRunAt: toDate(s.last_run_at),
+        lastSuccessAt: toDate(s.last_success_at),
         lastError: s.last_error,
       };
       return state;
@@ -296,11 +309,12 @@ export function createPostgresStore(pool: PgPoolLike, o: { schema?: string } = {
 
     /**
      * Session advisory lock on a dedicated connection (locks are reentrant per session, so a shared one would let
-     * a nested call through). fn does not run on that connection. If unlock fails the connection is destroyed.
+     * a nested call through). fn does not run on that connection. Holds one pool connection for the whole of fn, so
+     * the pool max must be at least 2 (at least 3 with nested locks). If unlock fails the connection is destroyed.
      */
     async withLock<R>(retailer: string, resource: Resource, fn: () => Promise<R>): Promise<R | null> {
       const client = await pool.connect();
-      const key = lockKey(schema ?? '', retailer, resource);
+      const key = lockKey(schema ?? 'public', retailer, resource);
       let broken: unknown;
       try {
         let ok: boolean;
