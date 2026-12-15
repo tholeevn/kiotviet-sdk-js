@@ -152,6 +152,77 @@ describe('syncRetailer', () => {
     expect(store.rows('products', R).find((x) => x.id === 999)?.isRemoved).toBe(false);
   });
 
+  it('id trùng giữa hai trang, một id bị bỏ sót → incomplete', async () => {
+    const store = createMemoryStore();
+    await store.upsert('products', [prod(1), prod(2), prod(3)]);
+    const { client } = stub({ products: [pg([prod(1), prod(2)], 3), pg([prod(2)], 3)] });
+    const rep = await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    const p = rep.resources.products!;
+    expect(p.incomplete).toBe(true);
+    expect(p.removed).toBe(0);
+    expect(store.rows('products', R).every((x) => !x.isRemoved)).toBe(true);
+    const st = await store.getSyncState(R, 'products');
+    expect(st?.cursorAt).toEqual(NOW);
+    expect(st?.runsSinceFullScan).toBe(0);
+    expect(st?.lastSuccessAt).toEqual(NOW);
+  });
+
+  it('lỗi store ngoài vòng try không chặn resource khác', async () => {
+    const store = createMemoryStore();
+    const orig = store.getSyncState.bind(store);
+    store.getSyncState = async (r, res) => {
+      if (res === 'products') throw new Error('db gone');
+      return orig(r, res);
+    };
+    const { client } = stub({ branches: [pg([branch(1)], 1)] });
+    const rep = await syncRetailer({ client, store, resources: ['products', 'branches'], now: () => NOW });
+    expect(rep.resources.products!.error).toContain('db gone');
+    expect(rep.resources.branches!.inserted).toBe(1);
+  });
+
+  it('incremental: removedIds có trong items của trang thì không bị xoá', async () => {
+    const store = createMemoryStore();
+    await store.upsert('products', [prod(1), prod(3)]);
+    await store.setSyncState({ retailer: R, resource: 'products', cursorAt: T, runsSinceFullScan: 0, lastRunAt: T, lastSuccessAt: T, lastError: null });
+    const { client } = stub({ products: [pg([prod(1)], 1, { removedIds: [1, 3] })] });
+    const rep = await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    expect(rep.resources.products!.removed).toBe(1);
+    expect(store.rows('products', R).find((x) => x.id === 1)?.isRemoved).toBe(false);
+  });
+
+  it('cursorAt là thời điểm lấy trước khi kéo dữ liệu', async () => {
+    let t = NOW.getTime();
+    const store = createMemoryStore();
+    const { client } = stub({ products: [pg([prod(1)], 1)] });
+    await syncRetailer({ client, store, resources: ['products'], now: () => new Date((t += 1000)) });
+    const st = await store.getSyncState(R, 'products');
+    expect(st?.cursorAt?.getTime()).toBe(NOW.getTime() + 2000);
+  });
+
+  it('upsert hỏng hết → cursorAt không đổi', async () => {
+    const store = createMemoryStore();
+    await store.setSyncState({ retailer: R, resource: 'products', cursorAt: T, runsSinceFullScan: 3, lastRunAt: T, lastSuccessAt: T, lastError: null });
+    store.upsert = (async () => {
+      throw new Error('down');
+    }) as never;
+    const { client } = stub({ products: [pg([prod(1)], 1)] });
+    await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    const st = await store.getSyncState(R, 'products');
+    expect(st?.cursorAt).toEqual(T);
+    expect(st?.runsSinceFullScan).toBe(3);
+  });
+
+  it('chế độ full: URL thật không có lastModifiedFrom/includeRemoveIds', async () => {
+    const store = createMemoryStore();
+    await store.setSyncState({ retailer: R, resource: 'products', cursorAt: T, runsSinceFullScan: 95, lastRunAt: T, lastSuccessAt: T, lastError: null });
+    const { client, api } = real([rawPage([1], 1)]);
+    const rep = await syncRetailer({ client, store, resources: ['products'], now: () => NOW });
+    expect(rep.resources.products!.mode).toBe('full');
+    const u = api()[0]!;
+    expect(u.searchParams.has('lastModifiedFrom')).toBe(false);
+    expect(u.searchParams.has('includeRemoveIds')).toBe(false);
+  });
+
   it('total 0 và không có bản ghi → không markMissingRemoved', async () => {
     const store = createMemoryStore();
     await store.upsert('products', [prod(999)]);

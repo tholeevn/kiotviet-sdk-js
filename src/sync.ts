@@ -59,6 +59,12 @@ function errText(e: unknown, secrets: string[]): string {
   return scrub(m, secrets);
 }
 
+/**
+ * Syncs catalog resources into the store. Rows that fail to normalize or upsert in incremental mode are retried
+ * only when they change again or at the next full scan. Removal inference after a full scan is skipped (and the
+ * report is `incomplete`) whenever the number of unique ids seen differs from the first page's `total`, e.g. when
+ * the catalog changes mid-scan; the run still counts as a success for scheduling.
+ */
 export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> {
   const overlapMs = o.overlapMs ?? DEFAULT_OVERLAP_MS;
   const fullScanEvery = o.fullScanEvery ?? DEFAULT_FULL_SCAN_EVERY;
@@ -85,8 +91,12 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       continue;
     }
     const t0 = now();
-    const res = await store.withLock(retailer, resource, () => runResource(resource, t0));
-    report.resources[resource] = res ?? { ...emptyReport('full', null, t0, 0), skippedLocked: true };
+    try {
+      const res = await store.withLock(retailer, resource, () => runResource(resource, t0));
+      report.resources[resource] = res ?? { ...emptyReport('full', null, t0, 0), skippedLocked: true };
+    } catch (e) {
+      report.resources[resource] = { ...emptyReport('full', null, t0, 0), error: errText(e, []) };
+    }
   }
   return report;
 
@@ -105,7 +115,6 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
     const seen: number[] = [];
     let firstTotal: number | null = null;
     let pages = 0;
-    let seenCount = 0;
     let unknownIdFailure = false;
     let error: string | undefined;
 
@@ -118,8 +127,11 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       for await (const page of iterator(client, resource)(q)) {
         if (pages++ === 0) firstTotal = page.total;
         rep.fetched += page.items.length;
-        seenCount += page.items.length + page.failures.length;
-        for (const it of page.items) seen.push(it.id);
+        const pageIds = new Set<number>();
+        for (const it of page.items) {
+          seen.push(it.id);
+          pageIds.add(it.id);
+        }
         for (const f of page.failures) {
           if (f.id === null) unknownIdFailure = true;
           else seen.push(f.id);
@@ -127,19 +139,22 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
         }
         rep.failed += page.failures.length;
         await upsertPage(resource, page.items, rep);
-        if (mode === 'incremental' && page.removedIds.length > 0) {
-          rep.removed += await store.markRemoved(resource, retailer, page.removedIds, runStartedAt);
+        if (mode === 'incremental') {
+          const ids = page.removedIds.filter((id) => !pageIds.has(id));
+          if (ids.length > 0) rep.removed += await store.markRemoved(resource, retailer, ids, runStartedAt);
         }
       }
     } catch (e) {
       error = errText(e, []);
     }
 
+    // Offset pagination can repeat a row and skip another when the catalog changes mid-scan, so count unique ids.
+    const uniqueSeen = new Set(seen).size;
     const complete =
       error === undefined &&
       mode !== 'incremental' &&
       typeof firstTotal === 'number' &&
-      seenCount >= firstTotal &&
+      uniqueSeen >= firstTotal &&
       seen.length > 0 &&
       !unknownIdFailure;
 
@@ -171,9 +186,7 @@ export async function syncRetailer(o: SyncRetailerOptions): Promise<SyncReport> 
       rep.error = error;
       next = { ...base, lastRunAt: runStartedAt, lastError: error };
     } else {
-      let nextRuns = mode === 'incremental' ? runs + 1 : 0;
-      // An unverified full scan must not defer the next one.
-      if (rep.incomplete) nextRuns = Math.max(runs, fullScanEvery - 1);
+      const nextRuns = mode === 'incremental' ? runs + 1 : 0;
       next = {
         ...base,
         cursorAt: runStartedAt,
