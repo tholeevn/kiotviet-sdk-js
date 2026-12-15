@@ -149,3 +149,27 @@ export type ResourceRecord = {
   saleChannels: KiotVietSaleChannel;
   bankAccounts: KiotVietBankAccount;
 };
+
+export type UpsertResult = { inserted: number; updated: number; skippedStale: number };
+
+export type SyncState = {
+  retailer: string;
+  resource: Resource;
+  cursorAt: Date | null;
+  runsSinceFullScan: number;
+  lastRunAt: Date | null;
+  lastSuccessAt: Date | null;
+  lastError: string | null;
+};
+
+export interface KiotVietStore {
+  upsert<R extends Resource>(resource: R, rows: ResourceRecord[R][]): Promise<UpsertResult>;
+  /** Returns how many records moved to removed. */
+  markRemoved(resource: Resource, retailer: string, ids: number[], at: Date): Promise<number>;
+  /** Marks every not-yet-removed record of the retailer that is absent from seenIds. */
+  markMissingRemoved(resource: Resource, retailer: string, seenIds: number[], at: Date): Promise<number>;
+  getSyncState(retailer: string, resource: Resource): Promise<SyncState | null>;
+  setSyncState(state: SyncState): Promise<void>;
+  /** Runs fn under a per-(retailer, resource) lock; null when the lock is already held. */
+  withLock<T>(retailer: string, resource: Resource, fn: () => Promise<T>): Promise<T | null>;
+}
