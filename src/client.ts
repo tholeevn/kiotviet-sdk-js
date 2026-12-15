@@ -1,6 +1,6 @@
 import { createTokenProvider, type TokenCache } from './auth.js';
 import { KiotVietError, KiotVietPayloadError } from './errors.js';
-import { createHttp, type Http, type Query } from './http.js';
+import { createHttp, type Query } from './http.js';
 import { normalizeBankAccount, normalizeBranch, normalizeProduct, normalizeSaleChannel, normalizeUser } from './normalize/catalog.js';
 import { normalizeCustomer, normalizeInvoice, normalizeOrder } from './normalize/sales.js';
 import { iteratePages } from './pages.js';
@@ -82,9 +82,6 @@ export interface KiotVietClient {
   listInvoicesByOrder(orderId: number): Promise<KiotVietInvoice[]>;
   // Customer and order write methods are added to this interface by later tasks.
 }
-
-/** Shared by client.ts and later tasks: the pieces a method implementation needs. */
-export type ClientInternals = { http: Http; ctx: NormalizeContext; options: KiotVietClientOptions };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);

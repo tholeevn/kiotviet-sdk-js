@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fetchPage, iteratePages } from '../src/pages.js';
 import type { Http } from '../src/http.js';
-import { KiotVietPayloadError } from '../src/errors.js';
+import { KiotVietError, KiotVietPayloadError } from '../src/errors.js';
 
 function fakeHttp(bodies: unknown[]) {
   const calls: { path: string; query: Record<string, unknown> | undefined }[] = [];
@@ -45,13 +45,13 @@ describe('fetchPage', () => {
 });
 
 describe('iteratePages', () => {
-  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
+  const rows = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: from + i + 1 }));
 
   it('walks currentItem 0,100,200 for total 250', async () => {
     const { http, calls } = fakeHttp([
       { total: 250, pageSize: 100, data: rows(100) },
-      { total: 250, pageSize: 100, data: rows(100) },
-      { total: 250, pageSize: 100, data: rows(50) },
+      { total: 250, pageSize: 100, data: rows(100, 100) },
+      { total: 250, pageSize: 100, data: rows(50, 200) },
     ]);
     const pages = await collect(iteratePages(http, '/p', { a: 1 }));
     expect(pages).toHaveLength(3);
@@ -60,7 +60,7 @@ describe('iteratePages', () => {
   });
 
   it('stops on a short page when total is missing', async () => {
-    const { http, calls } = fakeHttp([{ data: rows(100) }, { data: rows(40) }, { data: rows(100) }]);
+    const { http, calls } = fakeHttp([{ data: rows(100) }, { data: rows(40, 100) }, { data: rows(100, 140) }]);
     expect(await collect(iteratePages(http, '/p', {}))).toHaveLength(2);
     expect(calls).toHaveLength(2);
   });
@@ -72,7 +72,7 @@ describe('iteratePages', () => {
   });
 
   it('honours a custom pageSize', async () => {
-    const { http, calls } = fakeHttp([{ data: rows(10) }, { data: rows(3) }]);
+    const { http, calls } = fakeHttp([{ data: rows(10) }, { data: rows(3, 10) }]);
     await collect(iteratePages(http, '/p', {}, { pageSize: 10 }));
     expect(calls.map((c) => [c.query?.currentItem, c.query?.pageSize])).toEqual([
       [0, 10],
@@ -84,14 +84,36 @@ describe('iteratePages', () => {
     const ac = new AbortController();
     const { http, calls } = fakeHttp([{ total: 300, data: rows(100) }]);
     const seen: unknown[] = [];
-    for await (const p of iteratePages(http, '/p', {}, { signal: ac.signal })) {
-      seen.push(p);
-      ac.abort();
-    }
+    const run = async () => {
+      for await (const p of iteratePages(http, '/p', {}, { signal: ac.signal })) {
+        seen.push(p);
+        ac.abort();
+      }
+    };
+    await expect(run()).rejects.toMatchObject({ kind: 'network', message: expect.stringContaining('aborted') });
     expect(seen).toHaveLength(1);
     expect(calls).toHaveLength(1);
     const { http: h2, calls: c2 } = fakeHttp([{ data: rows(100) }]);
-    expect(await collect(iteratePages(h2, '/p', {}, { signal: ac.signal }))).toHaveLength(0);
+    await expect(collect(iteratePages(h2, '/p', {}, { signal: ac.signal }))).rejects.toBeInstanceOf(KiotVietError);
     expect(c2).toHaveLength(0);
+  });
+
+  it('clamps pageSize to [1,100] and keeps going past page 1', async () => {
+    const { http, calls } = fakeHttp([{ data: rows(100) }, { data: rows(100).map((r) => ({ id: r.id + 100 })) }, { data: [{ id: 999 }] }]);
+    expect(await collect(iteratePages(http, '/p', {}, { pageSize: 500 }))).toHaveLength(3);
+    expect(calls.map((c) => c.query?.pageSize)).toEqual([100, 100, 100]);
+    for (const bad of [0, -5, Number.NaN]) {
+      const f = fakeHttp([{ data: [] }]);
+      await collect(iteratePages(f.http, '/p', {}, { pageSize: bad }));
+      expect(f.calls[0]!.query?.pageSize).toBe(bad === 0 || bad === -5 ? 1 : 100);
+    }
+  });
+
+  it('throws when the API ignores currentItem (same page repeated)', async () => {
+    for (const total of [500, undefined]) {
+      const { http, calls } = fakeHttp([{ total, data: rows(100) }]);
+      await expect(collect(iteratePages(http, '/p', {}))).rejects.toBeInstanceOf(KiotVietPayloadError);
+      expect(calls).toHaveLength(2);
+    }
   });
 });

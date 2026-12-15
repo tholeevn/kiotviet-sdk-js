@@ -127,8 +127,8 @@ describe('settings and taxes', () => {
     expect(api()[0]!.pathname).toBe('/tax');
     expect(taxes).toHaveLength(body.data.length);
     expect(taxes[0]).toEqual({ taxId: 1, name: 'VAT 0%', rate: 0, method: 'deduction' });
-    const noValue = body.data.findIndex((d: { value?: number }) => d.value === undefined);
-    if (noValue >= 0) expect(taxes[noValue]!.rate).toBeNull();
+    expect(taxes.find((t) => t.taxId === 5)).toEqual({ taxId: 5, name: expect.any(String), rate: null, method: 'deduction' });
+    expect(taxes.find((t) => t.taxId === 64)?.method).toBe('direct');
   });
   it('listTaxes returns null method for unknown types', async () => {
     const { client } = setup([{ json: { data: [{ id: 1, name: 'X', type: 99, typeName: '???' }] } }]);
