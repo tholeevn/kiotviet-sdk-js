@@ -166,7 +166,10 @@ export interface KiotVietStore {
   upsert<R extends Resource>(resource: R, rows: ResourceRecord[R][]): Promise<UpsertResult>;
   /** Returns how many records moved to removed. */
   markRemoved(resource: Resource, retailer: string, ids: number[], at: Date): Promise<number>;
-  /** Marks every not-yet-removed record of the retailer that is absent from seenIds. */
+  /**
+   * Marks every non-removed row of (resource, retailer) whose id is not in seenIds, including all rows when
+   * seenIds is empty; callers must only call this after a complete scan.
+   */
   markMissingRemoved(resource: Resource, retailer: string, seenIds: number[], at: Date): Promise<number>;
   getSyncState(retailer: string, resource: Resource): Promise<SyncState | null>;
   setSyncState(state: SyncState): Promise<void>;

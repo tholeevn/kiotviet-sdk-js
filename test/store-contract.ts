@@ -73,6 +73,75 @@ export function storeContract(name: string, make: () => Promise<Made>): void {
       expect(byId<KiotVietBranch>(await rows('branches', 'r2')).map((b) => b.isRemoved)).toEqual([false]);
     });
 
+    it('mixed dated/undated rows use the hash rule', async () => {
+      const { store } = await setup();
+      const b = (name: string, dated: boolean) =>
+        branch(9, 'r1', { branchName: name, ...(dated ? {} : { modifiedDate: undefined, createdDate: undefined }) });
+      await store.upsert('branches', [b('A', true)]);
+      expect(await store.upsert('branches', [b('A', false)])).toEqual({ inserted: 0, updated: 0, skippedStale: 1 });
+      expect(await store.upsert('branches', [b('B', false)])).toEqual({ inserted: 0, updated: 1, skippedStale: 0 });
+      expect(await store.upsert('branches', [b('B', true)])).toEqual({ inserted: 0, updated: 0, skippedStale: 1 });
+      expect(await store.upsert('branches', [b('C', true)])).toEqual({ inserted: 0, updated: 1, skippedStale: 0 });
+    });
+
+    it('undated product rows pick up inventory-only changes', async () => {
+      const { store, rows } = await setup();
+      const inv = (branchId: number, onHand: number) => ({ productId: 1001, branchId, branchName: 'x', cost: 1, onHand, reserved: 0 });
+      const p = (inventories: unknown[]) => prod({ modifiedDate: undefined, createdDate: undefined, inventories });
+      await store.upsert('products', [p([inv(5, 7), inv(6, 2)])]);
+      expect((await store.upsert('products', [p([inv(6, 2), inv(5, 7)])])).skippedStale).toBe(1);
+      expect((await store.upsert('products', [p([inv(5, 8), inv(6, 2)])])).updated).toBe(1);
+      const [r] = byId<KiotVietProduct>(await rows('products', 'r1'));
+      expect(r?.inventories.find((i) => i.branchId === 5)?.onHand).toBe(8);
+    });
+
+    it('stale write leaves data and hash unchanged; equal modifiedAt + identical content is updated', async () => {
+      const { store, rows } = await setup();
+      await store.upsert('products', [prod({ name: 'Goc' })]);
+      expect((await store.upsert('products', [prod({ name: 'Cu', modifiedDate: '2026-12-01T00:00:00.0000000' })])).skippedStale).toBe(1);
+      expect(byId<KiotVietProduct>(await rows('products', 'r1'))[0]?.name).toBe('Goc');
+      expect((await store.upsert('products', [prod({ name: 'Cu', modifiedDate: '2026-12-01T00:00:00.0000000' })])).skippedStale).toBe(1);
+      expect(await store.upsert('products', [prod({ name: 'Goc' })])).toEqual({ inserted: 0, updated: 1, skippedStale: 0 });
+    });
+
+    it('restore overwrites data with the incoming row', async () => {
+      const { store, rows } = await setup();
+      const inv = (branchId: number) => ({ productId: 1001, branchId, branchName: 'x', cost: 1, onHand: 1, reserved: 0 });
+      await store.upsert('products', [prod({ name: 'Cu', inventories: [inv(5)] })]);
+      await store.markRemoved('products', 'r1', [1001], new Date());
+      await store.upsert('products', [prod({ name: 'Moi', modifiedDate: '2026-11-01T00:00:00.0000000', inventories: [inv(6)] })]);
+      const [r] = byId<KiotVietProduct>(await rows('products', 'r1'));
+      expect(r?.name).toBe('Moi');
+      expect(r?.inventories.map((i) => i.branchId)).toEqual([6]);
+    });
+
+    it('same product id under two retailers is isolated, including inventories', async () => {
+      const { store, rows } = await setup();
+      const inv = (branchId: number) => ({ productId: 1001, branchId, branchName: 'x', cost: 1, onHand: 1, reserved: 0 });
+      await store.upsert('products', [prod({ inventories: [inv(5)] }, 'r1'), prod({ inventories: [inv(6)] }, 'r2')]);
+      await store.upsert('products', [prod({ name: 'X', inventories: [inv(7)] }, 'r1')]);
+      expect(byId<KiotVietProduct>(await rows('products', 'r2'))[0]?.inventories.map((i) => i.branchId)).toEqual([6]);
+      expect(byId<KiotVietProduct>(await rows('products', 'r1'))[0]?.inventories.map((i) => i.branchId)).toEqual([7]);
+    });
+
+    it('markMissingRemoved with empty seenIds removes every live row of that retailer only', async () => {
+      const { store, rows } = await setup();
+      await store.upsert('branches', [branch(1), branch(2), branch(1, 'r2')]);
+      expect(await store.markMissingRemoved('branches', 'r1', [], new Date())).toBe(2);
+      expect(byId<KiotVietBranch>(await rows('branches', 'r2'))[0]?.isRemoved).toBe(false);
+    });
+
+    it('withLock rejects concurrent entry from outside while held, then runs after release', async () => {
+      const { store } = await setup();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const outer = store.withLock('r1', 'products', async () => { await gate; return 'done'; });
+      expect(await store.withLock('r1', 'products', async () => 'x')).toBeNull();
+      release();
+      expect(await outer).toBe('done');
+      expect(await store.withLock('r1', 'products', async () => 'x')).toBe('x');
+    });
+
     it('retailers are isolated for upsert and markRemoved', async () => {
       const { store, rows } = await setup();
       await store.upsert('branches', [branch(1, 'r1'), branch(1, 'r2')]);

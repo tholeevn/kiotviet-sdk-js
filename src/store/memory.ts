@@ -16,6 +16,11 @@ function modifiedOf(rec: unknown): Date | null {
   return m instanceof Date && !Number.isNaN(m.getTime()) ? m : null;
 }
 
+function invKey(rec: unknown): string {
+  const inv = (rec as { inventories?: { branchId: number }[] }).inventories ?? [];
+  return JSON.stringify([...inv].sort((a, b) => a.branchId - b.branchId));
+}
+
 function present(e: Entry): ResourceRecord[Resource] {
   const out = structuredClone(e.rec);
   if ('isRemoved' in out) (out as { isRemoved: boolean }).isRemoved = e.removed;
@@ -49,7 +54,10 @@ export function createMemoryStore(): KiotVietStore & {
         else {
           const a = modifiedOf(row);
           const b = modifiedOf(cur.rec);
-          write = a && b ? a.getTime() >= b.getTime() : hash !== cur.hash;
+          write =
+            a && b
+              ? a.getTime() >= b.getTime()
+              : hash !== cur.hash || (resource === 'products' && invKey(row) !== invKey(cur.rec));
           if (write) res.updated++;
           else res.skippedStale++;
         }
