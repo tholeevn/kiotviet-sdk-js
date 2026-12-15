@@ -1,3 +1,4 @@
+/** Released — never edit. Change the schema by adding the next numbered migration. */
 const up = `
 CREATE TABLE kiotviet_products (
   retailer text NOT NULL,
@@ -128,4 +129,4 @@ DROP TABLE IF EXISTS kiotviet_product_inventories;
 DROP TABLE IF EXISTS kiotviet_products;
 `;
 
-export const kiotvietSchemaSql: { readonly up: string; readonly down: string } = { up, down };
+export const m0001Initial = { id: '0001_initial', up, down } as const;

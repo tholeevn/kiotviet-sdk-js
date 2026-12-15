@@ -20,7 +20,7 @@ npm i pg                       # chỉ khi dùng @hl/kiotviet/postgres
 
 ```ts
 import { createKiotVietClient, syncRetailer } from '@hl/kiotviet';
-import { createPostgresStore, kiotvietSchemaSql } from '@hl/kiotviet/postgres';
+import { createPostgresStore, kiotvietMigration } from '@hl/kiotviet/postgres';
 ```
 
 ## Lấy client_id / client_secret và thiết lập KiotViet
@@ -119,12 +119,24 @@ const inv = await client.getOrderInvoicing(order.id);
 
 ## Đồng bộ danh mục
 
-Migration (chạy một lần, cùng hệ thống migration của app):
+Migration: package đưa SQL theo **danh sách đánh số** (`kiotvietMigrations`, hiện có `0001_initial`). App chạy trong hệ thống migration của mình, **mỗi file migration của app trỏ đúng một số**:
 
 ```ts
-import { kiotvietSchemaSql } from '@hl/kiotviet/postgres';
-await pool.query(kiotvietSchemaSql.up);   // kiotvietSchemaSql.down để gỡ
+// packages/shared/src/db/migrations/<timestamp>_kiotviet_tables.ts
+import { sql, type Kysely } from 'kysely';
+import type { Migration } from 'kysely/migration';
+import { kiotvietMigration } from '@hl/kiotviet/postgres';
+
+const m = kiotvietMigration('0001_initial');
+export const migration: Migration = {
+  async up(db: Kysely<unknown>) { await sql.raw(m.up).execute(db); },
+  async down(db: Kysely<unknown>) { await sql.raw(m.down).execute(db); },
+};
 ```
+
+- Migration đã phát hành **không bao giờ sửa** (test chốt hash của từng bản). Khi package thêm `0002_…`, app thêm một file migration mới trỏ `kiotvietMigration('0002_…')`; database đã chạy `0001` chỉ chạy phần mới.
+- `kiotvietMigration(id)` ném `KiotVietError` kind `config` nếu bản package đang cài không có id đó (ví dụ app trỏ `0002` nhưng chưa nâng package).
+- SQL không ghi tên schema và không `GRANT`: chạy trong `search_path` của app, cấp quyền bằng `grantAppRole` như các bảng khác. Áp `up` theo thứ tự danh sách; gỡ bằng `down` theo thứ tự ngược.
 
 Worker chạy mỗi 15 phút:
 
