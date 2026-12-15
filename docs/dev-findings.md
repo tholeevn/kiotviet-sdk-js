@@ -4,11 +4,11 @@ Nguồn: `scripts/capture-fixtures.ts`, chạy chỉ đọc rồi chạy ghi tr�
 
 ## Tóm tắt quan trọng
 
-- **Phần ghi gần như không thu được dữ liệu.** `POST /customers` bị từ chối vì thiếu chi nhánh; mọi `POST /orders` hợp lệ bị từ chối vì "đặt hàng quá số lượng cho phép" (cửa hàng thử có `AllowOrderWhenOutStock: false`, mọi sản phẩm `onHand: 0` và `basePrice: 0`). Hệ quả: không có đơn nào được tạo, nên không có `order-N-detail`, `order-N-invoices`, `order-N-delete`, `order-delete-again`, `order-after-delete`. Nhiều câu trả lời dưới đây là "chưa xác minh".
+- **Phần ghi gần như không thu được dữ liệu.** `POST /customers` bị từ chối vì thiếu chi nhánh; mọi `POST /orders` hợp lệ bị từ chối vì "đặt hàng quá số lượng cho phép" (cửa hàng thử có `AllowOrderWhenOutStock: false`; trong các sản phẩm đã lấy mẫu trong fixture (3 mục ở `products-page`/`products-modified` và `product-detail`) `onHand` là 0 và `basePrice` là 0; toàn bộ 30 sản phẩm: chưa xác minh bằng fixture, vì `products-pagesize-100.json` chỉ lưu `count`/`total`/`ms`). Hệ quả: không có đơn nào được tạo, nên không có `order-N-detail`, `order-N-invoices`, `order-N-delete`, `order-delete-again`, `order-after-delete`. Nhiều câu trả lời dưới đây là "chưa xác minh".
 - Cửa hàng thử **không có đơn đặt hàng nào** (`orders-page`: `total: 0`), nên chưa thấy mã trạng thái đơn.
 - Lỗi nghiệp vụ trả **HTTP 420**, không phải 400/422; `classifyHttpError(420)` giờ trả `bad_request`.
 - `GET /tax/detail` trả 404 trên cửa hàng này.
-- Đề xuất chạy lại sau khi (a) bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có giá > 0, (b) script gửi `branchId` khi tạo khách. Xem "Việc cần làm tiếp".
+- Đề xuất chạy lại sau khi (a) bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có giá > 0, (b) script gửi `branchId` khi tạo khách (đã làm trong script). Xem "Việc cần làm tiếp".
 
 ## 12 câu hỏi của §8
 
@@ -61,7 +61,7 @@ Bằng chứng: `products-modified.json`.
 - `pageSize=100` (`products-pagesize-100.json`): 200, `count` 30, `total` 30, 99 ms.
 
 ### 8. Đơn vị tính và biến thể
-Bằng chứng: `product-detail.json`, `products-page.json`. Trong 30 sản phẩm, không có sản phẩm nào có `masterUnitId` hay `masterProductId` (script chọn sản phẩm đầu). Mọi mẫu: `hasVariants: false`, `conversionValue: 1`, `type: 2`. **Chưa xác minh** đơn vị/biến thể có phải bản ghi riêng không. Giả định (theo tài liệu): mỗi đơn vị và mỗi biến thể là một bản ghi sản phẩm riêng, nối bằng `masterUnitId`/`masterProductId` (nullable, có thể vắng).
+Bằng chứng: `product-detail.json`, `products-page.json`. Trong các sản phẩm đã lấy mẫu (3 mục ở `products-page`/`products-modified`/`products-recent` và `product-detail`) không có `masterUnitId` hay `masterProductId`; với toàn bộ 30 sản phẩm: chưa xác minh bằng fixture (script chỉ dùng dữ liệu trong bộ nhớ để chọn sản phẩm đầu). Mọi mẫu: `hasVariants: false`, `conversionValue: 1`, `type: 2`. **Chưa xác minh** đơn vị/biến thể có phải bản ghi riêng không. Giả định (theo tài liệu): mỗi đơn vị và mỗi biến thể là một bản ghi sản phẩm riêng, nối bằng `masterUnitId`/`masterProductId` (nullable, có thể vắng).
 Chi tiết: `GET /products/{id}` trả **đối tượng trực tiếp** (có `inventories[]` luôn kèm), không bọc `data`. `includeInventory=true` ở list thêm `inventories[]` cho từng sản phẩm.
 
 ### 9. `DELETE /orders/{id}` và đơn đã huỷ
@@ -143,6 +143,6 @@ Chưa xác minh. Code coi cả 404 lẫn trạng thái huỷ là "đã huỷ"; D
 - Token sai khi gọi API (`bad-token.json`): 401, thân là chuỗi, có header `www-authenticate`, `kind: 'auth'`.
 
 ## Việc cần làm tiếp
-1. Chạy lại phần ghi sau khi: bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có `basePrice` > 0; script gửi `branchId` khi `POST /customers` (tài liệu ghi `int[]`, lỗi chỉ nói "chưa nhập chi nhánh": thử số rồi mảng); chọn sản phẩm có tồn và giá khi tính "rẻ nhất"; ghi `lastModifiedFrom` dạng chuỗi trong `_query`.
-2. Thử `GET /taxes` (hoặc hỏi KiotViet) vì `/tax/detail` 404.
+1. Chạy lại phần ghi sau khi bật `AllowOrderWhenOutStock` hoặc nhập tồn cho một sản phẩm có `basePrice` > 0 ở chi nhánh đầu. Script đã được sửa: gửi `branchId` dạng mảng rồi gửi lại dạng số nếu vẫn 420 về chi nhánh, chọn sản phẩm có tồn và giá (ghi `product-pick.json`), ghi `lastModifiedFrom` trong `_query` dạng chuỗi.
+2. Đọc `taxes-alt-taxes.json` và `taxes-alt-tax.json` (script đã thử `/taxes` và `/tax`) để chọn đường dẫn thuế đúng.
 3. Sau khi chạy lại, cập nhật các mục "chưa xác minh" và hai bảng trạng thái.

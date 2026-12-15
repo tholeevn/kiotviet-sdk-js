@@ -25,8 +25,8 @@ describe('extractMessage', () => {
     expect(extractMessage({ error: 'e' })).toBe('e');
   });
   it('reads responseStatus.message of a captured 420 body', () => {
-    const body = { responseStatus: { errorCode: 'KvValidateBranchException', message: 'Chi nhánh không tồn tại', errors: [] } };
-    expect(extractMessage(body)).toBe('Chi nhánh không tồn tại');
+    const body = { responseStatus: { errorCode: 'KvValidateException', message: 'Bạn chưa nhập chi nhánh', errors: [] } };
+    expect(extractMessage(body)).toBe('Bạn chưa nhập chi nhánh');
   });
   it('returns null otherwise', () => {
     expect(extractMessage('<html>')).toBeNull();

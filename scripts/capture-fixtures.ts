@@ -221,7 +221,6 @@ async function main(): Promise<void> {
       return typeof inv?.onHand === 'number' ? inv.onHand : 0;
     };
     const sellable = scanned.filter((p) => p.allowsSale === true && typeof p.id === 'number');
-    const anyStock = scanned.some((p) => Array.isArray(p.inventories) && (p.inventories as Rec[]).some((i) => typeof i.onHand === 'number' && i.onHand > 0));
     if (typeof branchId !== 'number' || sellable.length === 0) {
       console.log('Writes skipped: need at least one branch and one sellable product.');
     } else {
@@ -236,7 +235,8 @@ async function main(): Promise<void> {
         onHand: onHandIn(product, branchId),
         basePrice: typeof product.basePrice === 'number' ? product.basePrice : null,
       });
-      const canOrder = allowOrderWhenOutStock || anyStock;
+      // Orders are sent to branchId (the first branch), the same branch `stocked` is measured in.
+      const canOrder = allowOrderWhenOutStock || stocked !== undefined;
       const created: Array<{ n: number; id: number }> = [];
       try {
         await writePhase(branchId, taxId, product, price, canOrder);
