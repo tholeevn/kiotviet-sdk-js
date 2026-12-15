@@ -1,4 +1,4 @@
-import { buildCustomerBody, validateCustomerInput, type CustomerInput } from './customers.js';
+import { buildCustomerBody, validateCustomerInput, validateMergedOrganization, type CustomerInput, type UpdateCustomerInput } from './customers.js';
 import { createTokenProvider, type TokenCache } from './auth.js';
 import { KiotVietError, KiotVietPayloadError } from './errors.js';
 import { createHttp, type Query } from './http.js';
@@ -84,7 +84,7 @@ export interface KiotVietClient {
   listInvoicesByOrder(orderId: number): Promise<KiotVietInvoice[]>;
   findCustomers(q: { phone: string } | { code: string }): Promise<KiotVietCustomer[]>;
   createCustomer(input: CustomerInput): Promise<KiotVietCustomer>;
-  updateCustomer(id: number, input: Partial<CustomerInput>): Promise<KiotVietCustomer>;
+  updateCustomer(id: number, input: UpdateCustomerInput): Promise<KiotVietCustomer>;
   // Order write methods are added to this interface by later tasks.
 }
 
@@ -244,10 +244,11 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
         if (wantE164 === null) throw new KiotVietError('phone is not a valid Vietnamese number', { kind: 'validation' });
         query = { contactNumber: toKvPhone(wantE164) };
       } else {
-        if (typeof q.code !== 'string' || q.code.trim() === '') {
+        const c = typeof q.code === 'string' ? q.code.trim() : '';
+        if (c === '') {
           throw new KiotVietError('customer code is required', { kind: 'validation' });
         }
-        query = { code: q.code };
+        query = { code: c };
       }
       const out: KiotVietCustomer[] = [];
       for await (const p of paged('/customers', normalizeCustomer, query, {}, false)) {
@@ -274,9 +275,17 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
     },
 
     async updateCustomer(id, input) {
+      if (!Number.isInteger(id) || id <= 0) throw new KiotVietError('customer id must be a positive integer', { kind: 'validation' });
+      const hasField = Object.values(input).some((v) => v !== undefined);
+      if (!hasField) throw new KiotVietError('updateCustomer needs at least one field', { kind: 'validation' });
       validateCustomerInput(input, 'update');
       const path = `/customers/${id}`;
-      const res = await http.put<unknown>(path, buildCustomerBody(input));
+      const current = await detail(path, normalizeCustomer);
+      validateMergedOrganization(current, input);
+      // The live-verified PUT shape always carries code, name and contactNumber.
+      const base: Record<string, unknown> = { code: current.code, name: current.name };
+      if (current.phone) base.contactNumber = current.phone;
+      const res = await http.put<unknown>(path, { ...base, ...buildCustomerBody(input) });
       return normalizeCustomer(unwrap(res, path), ctx);
     },
 

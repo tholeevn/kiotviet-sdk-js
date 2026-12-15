@@ -170,18 +170,39 @@ describe('createCustomer', () => {
 });
 
 describe('updateCustomer', () => {
-  it('PUTs e-invoice fields to /customers/{id}', async () => {
-    const { client, api } = setup([{ json: JSON.parse(readFileSync(new URL('./fixtures/customer-update-einvoice.json', import.meta.url), 'utf8')).update.body }]);
-    const c = await client.updateCustomer(7, { einvoice: { buyerType: 'individual', email: 'user1@example.com' } });
-    expect(c.id).toBeGreaterThan(0);
-    expect(api()).toHaveLength(1);
-    expect(api()[0]!.init.method).toBe('PUT');
+  const upd = JSON.parse(readFileSync(new URL('./fixtures/customer-update-einvoice.json', import.meta.url), 'utf8')).update;
+  const orgCur = () =>
+    rawCustomer({ id: 7, code: 'C7', name: 'Org', contactNumber: '0911111111', type: 1, organization: 'Cty', taxCode: '0101', addressEInvoice: 'HN' });
+
+  it('merges over the current record: GET then PUT without type', async () => {
+    const { client, api } = setup([{ json: orgCur() }, { json: upd.body }]);
+    await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
+    expect(api()).toHaveLength(2);
+    expect(api()[0]!.init.method ?? 'GET').toBe('GET');
     expect(new URL(api()[0]!.url).pathname).toBe('/customers/7');
-    expect(api()[0]!.body).toEqual({ type: 0, emailEInvoice: 'user1@example.com' });
+    expect(api()[1]!.init.method).toBe('PUT');
+    expect(new URL(api()[1]!.url).pathname).toBe('/customers/7');
+    expect(api()[1]!.body).toEqual({ code: 'C7', name: 'Org', contactNumber: '0911111111', emailEInvoice: 'user1@example.com' });
   });
-  it('validates before sending', async () => {
-    const { client, api } = setup([]);
+  it('body key set matches the live-verified shape', async () => {
+    const { client, api } = setup([{ json: rawCustomer({ id: 7 }) }, { json: upd.body }]);
+    await client.updateCustomer(7, { einvoice: { email: 'user1@example.com' } });
+    expect(Object.keys(api()[1]!.body as object).sort()).toEqual(Object.keys(upd._requestBody).sort());
+  });
+  it('writes type only when buyerType is set', async () => {
+    const { client, api } = setup([{ json: orgCur() }, { json: upd.body }]);
+    await client.updateCustomer(7, { einvoice: { buyerType: 'individual' } });
+    expect((api()[1]!.body as Record<string, unknown>).type).toBe(0);
+  });
+  it('requires organization fields on the merged record', async () => {
+    const { client, api } = setup([{ json: rawCustomer({ id: 7 }) }]);
     expect(await kindAsync(client.updateCustomer(7, { einvoice: { buyerType: 'organization' } }))).toBe('validation');
+    expect(api()).toHaveLength(1);
+  });
+  it('rejects empty input and bad ids with zero requests', async () => {
+    const { client, api } = setup([]);
+    expect(await kindAsync(client.updateCustomer(7, {}))).toBe('validation');
+    for (const id of [0, -1, 1.5]) expect(await kindAsync(client.updateCustomer(id, { name: 'X' }))).toBe('validation');
     expect(api()).toHaveLength(0);
   });
 });

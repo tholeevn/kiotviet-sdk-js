@@ -30,22 +30,28 @@ export type CustomerInput = {
   };
 };
 
+export type UpdateCustomerInput = Partial<Omit<CustomerInput, 'einvoice'>> & {
+  einvoice?: Partial<NonNullable<CustomerInput['einvoice']>>;
+};
+
 function invalid(message: string): never {
   throw new KiotVietError(message, { kind: 'validation' });
 }
 
 const blank = (v: string | undefined) => v === undefined || v.trim() === '';
 
-export function validateCustomerInput(input: Partial<CustomerInput>, mode: 'create' | 'update'): void {
+export function validateCustomerInput(input: UpdateCustomerInput, mode: 'create' | 'update'): void {
   if (mode === 'create' && blank(input.name)) invalid('customer name is required');
   if (mode === 'update' && input.name !== undefined && blank(input.name)) invalid('customer name must not be empty');
   if (input.phone !== undefined && toPhoneE164(input.phone) === null) invalid('customer phone is not a valid Vietnamese number');
   const e = input.einvoice;
   if (!e) return;
-  if (e.buyerType !== 'individual' && e.buyerType !== 'organization') invalid('einvoice.buyerType must be individual or organization');
+  if (e.buyerType === undefined ? mode === 'create' : e.buyerType !== 'individual' && e.buyerType !== 'organization') {
+    invalid('einvoice.buyerType must be individual or organization');
+  }
   if (e.taxCode !== undefined && e.taxCode.length > 50) invalid('einvoice.taxCode must be at most 50 characters');
   if (e.phone !== undefined && toPhoneE164(e.phone) === null) invalid('einvoice.phone is not a valid Vietnamese number');
-  if (e.buyerType === 'organization') {
+  if (mode === 'create' && e.buyerType === 'organization') {
     if (blank(e.organization)) invalid('einvoice.organization is required for an organization buyer');
     if (blank(e.taxCode)) invalid('einvoice.taxCode is required for an organization buyer');
     if (blank(e.address)) invalid('einvoice.address is required for an organization buyer');
@@ -63,7 +69,7 @@ function put(body: Record<string, unknown>, key: string, value: unknown): void {
  * field names (passportNumber, buyerNameEInvoice, bankNumberEinv, ...) follow the
  * API docs and are unverified. nameEInvoice is omitted (not needed per findings).
  */
-export function buildCustomerBody(input: Partial<CustomerInput>): Record<string, unknown> {
+export function buildCustomerBody(input: UpdateCustomerInput): Record<string, unknown> {
   const b: Record<string, unknown> = {};
   put(b, 'code', input.code);
   put(b, 'name', input.name);
@@ -82,7 +88,7 @@ export function buildCustomerBody(input: Partial<CustomerInput>): Record<string,
   put(b, 'branchId', input.branchId);
   const e = input.einvoice;
   if (e) {
-    b.type = e.buyerType === 'organization' ? 1 : 0;
+    if (e.buyerType !== undefined) b.type = e.buyerType === 'organization' ? 1 : 0;
     put(b, 'organization', e.organization);
     put(b, 'taxCode', e.taxCode);
     put(b, 'addressEInvoice', e.address);
@@ -99,4 +105,17 @@ export function buildCustomerBody(input: Partial<CustomerInput>): Record<string,
     put(b, 'administrativeAreaIdEInvoice', e.administrativeAreaId);
   }
   return b;
+}
+
+/** Update-mode check: organization fields must be present on the merged (current + input) record. */
+export function validateMergedOrganization(
+  current: { buyerType: 'individual' | 'organization' | null; organization: string | null; taxCode: string | null; einvoice: { address: string | null } },
+  input: UpdateCustomerInput,
+): void {
+  const e = input.einvoice;
+  const type = e?.buyerType ?? current.buyerType;
+  if (type !== 'organization') return;
+  if (blank(e?.organization ?? current.organization ?? undefined)) invalid('organization is required for an organization buyer');
+  if (blank(e?.taxCode ?? current.taxCode ?? undefined)) invalid('taxCode is required for an organization buyer');
+  if (blank(e?.address ?? current.einvoice.address ?? undefined)) invalid('einvoice address is required for an organization buyer');
 }
