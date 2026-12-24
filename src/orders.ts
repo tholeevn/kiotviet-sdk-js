@@ -141,8 +141,12 @@ function clean(o: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 
-/** Request body for POST /orders. Key names follow the live-accepted bodies in test/fixtures/order-create-*.json. */
-export function buildOrderBody(input: CreateOrderInput, defaults: OrderDefaults, now: Date): Record<string, unknown> {
+/**
+ * Request body for POST /orders. Key names follow the live-accepted bodies in test/fixtures/order-create-*.json.
+ * `purchaseDate` is sent only when the caller sets it: KiotViet rejects any sale-time field unless the retailer has turned on the
+ * "Không cho phép thay đổi thời gian bán hàng" setting (docs/kiotviet-api/orders.md); without it the server uses the current time.
+ */
+export function buildOrderBody(input: CreateOrderInput, defaults: OrderDefaults): Record<string, unknown> {
   const customer = 'id' in input.customer && input.customer.id !== undefined ? { id: input.customer.id } : { code: (input.customer as { code: string }).code };
   const orderDetails = input.items.map((it) => {
     const p = it.product;
@@ -178,7 +182,7 @@ export function buildOrderBody(input: CreateOrderInput, defaults: OrderDefaults,
     branchId: input.branchId ?? defaults.branchId,
     soldById: input.soldById ?? defaults.soldById,
     saleChannelId: input.saleChannelId ?? defaults.saleChannelId,
-    purchaseDate: formatKvTime(input.purchaseDate ?? now),
+    purchaseDate: input.purchaseDate !== undefined ? formatKvTime(input.purchaseDate) : undefined,
     description: formatDescription(input.reference, input.note),
     discount: input.orderDiscount,
     customer,

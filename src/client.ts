@@ -411,7 +411,7 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
 
     async createOrder(input) {
       validateOrderInput(input, o.defaults);
-      const body = buildOrderBody(input, o.defaults ?? {}, (nowDate ?? (() => new Date()))());
+      const body = buildOrderBody(input, o.defaults ?? {});
       const res = await http.post<unknown>('/orders', body);
       // The order may already exist from here on: any failure is reported as uncertain so the app looks it up by
       // reference instead of resending.

@@ -65,11 +65,10 @@ const list = (data: unknown[]): FakeResponse => ({ json: { total: data.length, p
 
 describe('buildOrderBody', () => {
   it('builds the full body', () => {
-    expect(buildOrderBody(full, DEFAULTS, NOW)).toEqual({
+    expect(buildOrderBody(full, DEFAULTS)).toEqual({
       makeInvoice: false,
       branchId: 9,
       soldById: 4,
-      purchaseDate: '2026-12-15T08:00:00',
       description: '[HL:HL-1] Giao sáng',
       discount: 5000,
       customer: { id: 5 },
@@ -91,11 +90,10 @@ describe('buildOrderBody', () => {
 
   it('matches the live-accepted minimal body and omits undefined keys', () => {
     const live = fixtureFile('order-create-min')._requestBody;
-    const b = buildOrderBody({ ...min, items: [{ product: { id: 1029229000 }, quantity: 1, unitPrice: 1000 }] }, { branchId: 1000022586 }, NOW);
+    const b = buildOrderBody({ ...min, items: [{ product: { id: 1029229000 }, quantity: 1, unitPrice: 1000 }] }, { branchId: 1000022586 });
     expect(b).toEqual({
       makeInvoice: false,
       branchId: 1000022586,
-      purchaseDate: '2026-12-15T08:00:00',
       description: '[HL:HL-1]',
       customer: { id: 5 },
       orderDetails: [{ productId: 1029229000, quantity: 1, price: 1000 }],
@@ -105,8 +103,13 @@ describe('buildOrderBody', () => {
     expect('method' in b || 'accountId' in b).toBe(false);
   });
 
+  it('sends purchaseDate only when the caller sets it (KiotViet rejects it unless the sale-time setting is on)', () => {
+    expect('purchaseDate' in buildOrderBody(min, DEFAULTS)).toBe(false);
+    expect(buildOrderBody({ ...min, purchaseDate: NOW }, DEFAULTS).purchaseDate).toBe('2026-12-15T08:00:00');
+  });
+
   it('sends customer code and the live delivery keys', () => {
-    const b = buildOrderBody({ ...min, customer: { code: 'KH1' }, delivery: { receiver: 'B', phone: '0900000099', address: 'x', fee: 30000 } }, DEFAULTS, NOW);
+    const b = buildOrderBody({ ...min, customer: { code: 'KH1' }, delivery: { receiver: 'B', phone: '0900000099', address: 'x', fee: 30000 } }, DEFAULTS);
     expect(b.customer).toEqual({ code: 'KH1' });
     expect(b.orderDelivery).toEqual({ receiver: 'B', contactNumber: '0900000099', address: 'x', price: 30000 });
     expect(Object.keys(fixtureFile('order-create-delivery')._requestBody.orderDelivery).sort()).toEqual(['address', 'contactNumber', 'price', 'receiver']);
@@ -411,7 +414,7 @@ describe('invoice ownership and input checks', () => {
     expect(kind(() => validateOrderInput({ ...min, delivery: { ...d, phone: '123' } }, DEFAULTS))).toBe('validation');
     expect(kind(() => validateOrderInput({ ...min, prepayment: { amount: 1, method: 'toString' as never } }, DEFAULTS))).toBe('validation');
     expect(kind(() => validateOrderInput({ ...min, purchaseDate: new Date('x') }, DEFAULTS))).toBe('validation');
-    expect(buildOrderBody({ ...min, delivery: { ...d, phone: '+84 912 345 678' } }, DEFAULTS, NOW).orderDelivery).toMatchObject({ contactNumber: '0912345678' });
+    expect(buildOrderBody({ ...min, delivery: { ...d, phone: '+84 912 345 678' } }, DEFAULTS).orderDelivery).toMatchObject({ contactNumber: '0912345678' });
   });
 });
 
