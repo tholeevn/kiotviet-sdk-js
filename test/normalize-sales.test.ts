@@ -36,6 +36,7 @@ describe('normalizeCustomer', () => {
         organization: 'Cty A',
         taxCode: '0101',
         buyerNameEInvoice: 'B',
+        nameEInvoice: 'D',
         addressEInvoice: 'Dia chi',
         emailEInvoice: 'e@x.vn',
         contactNumberEInvoice: '0911111111',
@@ -44,7 +45,7 @@ describe('normalizeCustomer', () => {
       ctx,
     );
     expect(c).toMatchObject({ organization: 'Cty A', taxCode: '0101', phoneE164: '84912345678' });
-    expect(c.einvoice).toEqual({ buyerName: 'B', address: 'Dia chi', email: 'e@x.vn', phone: '0911111111', idNumber: '0123' });
+    expect(c.einvoice).toEqual({ buyerName: 'B', displayName: 'D', address: 'Dia chi', email: 'e@x.vn', phone: '0911111111', idNumber: '0123' });
   });
   it('bad phone gives null e164; missing id throws', () => {
     expect(normalizeCustomer(rawCustomer({ contactNumber: '123' }), ctx).phoneE164).toBeNull();

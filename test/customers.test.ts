@@ -83,6 +83,7 @@ describe('buildCustomerBody', () => {
         buyerType: 'individual',
         idNumber: '0123',
         buyerName: 'Bn',
+        displayName: 'Dn',
         bankAccount: '111',
         bankName: 'VCB',
         budgetCode: 'bc',
@@ -96,13 +97,16 @@ describe('buildCustomerBody', () => {
       type: 0,
       passportNumber: '0123',
       buyerNameEInvoice: 'Bn',
+      nameEInvoice: 'Dn',
       bankNumberEinv: '111',
       bankNameEinv: 'VCB',
       budgetCodeEInvoice: 'bc',
       administrativeAreaIdEInvoice: 5,
       contactNumberEInvoice: '0987654321',
     });
-    expect('nameEInvoice' in b).toBe(false);
+  });
+  it('omits nameEInvoice when displayName is not given', () => {
+    expect('nameEInvoice' in buildCustomerBody({ name: 'B', einvoice: { buyerType: 'individual', buyerName: 'Bn' } })).toBe(false);
   });
 });
 
@@ -213,6 +217,13 @@ describe('updateCustomer', () => {
     });
     expect(api()[2]!.init.method ?? 'GET').toBe('GET');
     expect(r.einvoice.email).toBe('user1@example.com');
+  });
+
+  it('re-sends the current nameEInvoice (display name) too', async () => {
+    const cur = rawCustomer({ id: 8, code: 'C8', name: 'P', type: 0, buyerNameEInvoice: 'Bn', nameEInvoice: 'Dn' });
+    const { client, api } = setup([{ json: cur }, { json: upd.body }, { json: { ...cur, addressEInvoice: 'HN' } }]);
+    await client.updateCustomer(8, { einvoice: { address: 'HN' } });
+    expect(api()[1]!.body).toMatchObject({ buyerNameEInvoice: 'Bn', nameEInvoice: 'Dn', addressEInvoice: 'HN' });
   });
   it('warns einvoice_field_mismatch (field names only) when the re-read differs', async () => {
     const seen: { code: string; detail: string }[] = [];
