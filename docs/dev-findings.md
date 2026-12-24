@@ -23,6 +23,7 @@ Bằng chứng: `customer-create.json`, `order-error-no-branch.json`, `order-err
 ### 2. Trường tối thiểu của `POST /orders`; `customer: { id }` hay `{ code }`
 Bằng chứng: `order-create-min.json`, `order-create-customer-code.json`, `order-error-no-branch.json`.
 - Body tối thiểu đã thành công (HTTP 200): `branchId`, `makeInvoice: false`, `customer: { id }`, `orderDetails: [{ productId, productCode, quantity, price }]`, `description`. Không gửi `purchaseDate`: server đặt giờ hiện tại.
+- 24/12/2026, cửa hàng thật: body có `purchaseDate` bị từ chối "Thiết lập “Không cho phép thay đổi thời gian bán hàng” đang không được bật" (khớp docs/kiotviet-api/orders.md). SDK chỉ gửi `purchaseDate` khi người gọi đặt.
 - Thiếu `branchId`: 420 `KvValidateBranchException`.
 - **`customer: { id }` và `customer: { code }` đều được**, cùng ra `customerId` và `customerCode`.
 - Đơn không có `customer`: chưa xác minh.
