@@ -90,7 +90,10 @@ export type KiotVietCustomer = {
   organization: string | null;
   taxCode: string | null;
   einvoice: {
+    /** `buyerNameEInvoice`: tên người mua hàng cho HĐĐT. */
     buyerName: string | null;
+    /** `nameEInvoice`: tên hiển thị trên HĐĐT (ô "Tên" ở phần Thông tin xuất hóa đơn; KiotViet không tự chép từ buyerName khi tạo khách). */
+    displayName: string | null;
     address: string | null;
     email: string | null;
     phone: string | null;
@@ -134,6 +137,8 @@ export type KiotVietInvoice = {
   id: number;
   code: string;
   orderId: number | null;
+  /** From `description` "[HL:<reference>] note", like orders; null when the invoice was not made by the app. */
+  reference: string | null;
   status: { code: number | null; name: string | null; stage: InvoiceStage };
   total: number;
   totalPayment: number;

@@ -1,4 +1,5 @@
 import { buildCustomerBody, validateCustomerInput, validateMergedOrganization, type CustomerInput, type UpdateCustomerInput } from './customers.js';
+import { buildInvoiceBody, validateInvoiceInput, type CreateInvoiceInput, type CreatedInvoice } from './invoices.js';
 import { assertOrderId, buildOrderBody, summarizeInvoicing, validateOrderInput, validateReference, type CreateOrderInput, type CreatedOrder, type OrderInvoicing } from './orders.js';
 import { createTokenProvider, type TokenCache } from './auth.js';
 import { KiotVietError, KiotVietPayloadError } from './errors.js';
@@ -88,6 +89,10 @@ export interface KiotVietClient {
   updateCustomer(id: number, input: UpdateCustomerInput): Promise<KiotVietCustomer>;
   createOrder(input: CreateOrderInput): Promise<CreatedOrder>;
   findOrderByReference(reference: string, o: { since: Date }): Promise<KiotVietOrder[]>;
+  /** Plain-sale invoice paid by transfer (the only invoice write this client makes). Uncertain after POST: look it up first. */
+  createInvoice(input: CreateInvoiceInput): Promise<CreatedInvoice>;
+  /** Live (not cancelled) invoices of one customer, purchased since `since`, whose description carries `[HL:<reference>]`. */
+  findInvoiceByReference(reference: string, o: { since: Date; customerId: number }): Promise<KiotVietInvoice[]>;
   getOrderInvoicing(orderId: number): Promise<OrderInvoicing>;
   cancelOrder(id: number, o?: { voidPayments?: boolean }): Promise<{ alreadyCancelled: boolean }>;
 }
@@ -355,6 +360,7 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
         taxCode: current.taxCode,
         address: current.einvoice.address,
         buyerName: current.einvoice.buyerName,
+        displayName: current.einvoice.displayName,
         email: current.einvoice.email,
         phone: current.einvoice.phone,
         idNumber: nonBlank(cr.passportNumber),
@@ -439,6 +445,63 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
           { kind: 'uncertain', endpoint: '/orders', raw: pickRaw(res, ['id', 'code', 'status', 'total']) },
         );
       }
+    },
+
+    async createInvoice(input) {
+      validateInvoiceInput(input, o.defaults);
+      const body = buildInvoiceBody(input, o.defaults ?? {});
+      const res = await http.post<unknown>('/invoices', body);
+      try {
+        const warnings: KiotVietWarning[] = [];
+        const wctx: NormalizeContext = {
+          retailer: o.retailer,
+          warn: (w) => {
+            warnings.push(w);
+            safeWarn?.(w);
+          },
+        };
+        const inv = normalizeInvoice(unwrap(res, '/invoices'), wctx);
+        const add = (w: KiotVietWarning) => wctx.warn?.(w);
+        if (input.expectedTotal !== undefined && input.expectedTotal !== inv.total) {
+          add({ code: 'total_mismatch', detail: `expected ${input.expectedTotal}, KiotViet total ${inv.total}` });
+        }
+        const paid = input.payment?.amount ?? 0;
+        if (paid !== inv.totalPayment) {
+          add({ code: 'payment_mismatch', detail: `payment ${paid}, KiotViet totalPayment ${inv.totalPayment}` });
+        }
+        return { id: inv.id, code: inv.code, reference: input.reference, total: inv.total, totalPayment: inv.totalPayment, warnings, raw: res };
+      } catch (e) {
+        throw new KiotVietError(
+          `POST /invoices was sent but its response could not be processed (${e instanceof Error ? e.message : 'unknown error'}); the invoice may exist, look it up with findInvoiceByReference before retrying`,
+          { kind: 'uncertain', endpoint: '/invoices', raw: pickRaw(res, ['id', 'code', 'status', 'total']) },
+        );
+      }
+    },
+
+    async findInvoiceByReference(reference, q) {
+      validateReference(reference);
+      if (!(q?.since instanceof Date) || Number.isNaN(q.since.getTime())) {
+        throw new KiotVietError('since must be a valid Date', { kind: 'validation' });
+      }
+      if (!Number.isInteger(q.customerId) || q.customerId <= 0) {
+        throw new KiotVietError('customerId must be a positive integer', { kind: 'validation' });
+      }
+      const out: KiotVietInvoice[] = [];
+      for await (const p of paged('/invoices', normalizeInvoice, { customerIds: [q.customerId], fromPurchaseDate: q.since }, {}, false)) {
+        const bad = p.failures[0];
+        if (bad) {
+          throw new KiotVietPayloadError(`invoice ${bad.id ?? '?'} could not be read: ${bad.reason}`, { endpoint: '/invoices' });
+        }
+        for (const x of p.items) {
+          if (x.status.stage === 'cancelled') continue;
+          // The list endpoint (2.12.1) documents no `description`: a row without the key is read in detail, otherwise a
+          // reference lookup after an `uncertain` create would always come back empty and the caller would create a duplicate.
+          const listed = isRecord(x.raw) && 'description' in x.raw;
+          const inv = listed ? x : await detail(`/invoices/${x.id}`, normalizeInvoice);
+          if (inv.reference === reference && inv.status.stage !== 'cancelled') out.push(inv);
+        }
+      }
+      return out;
     },
 
     async findOrderByReference(reference, q) {

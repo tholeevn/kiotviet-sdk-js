@@ -253,7 +253,10 @@ describe('invoice/payment write block', () => {
   it('rejects writes with config and no request', async () => {
     const { http, calls } = setup([{ json: {} }]);
     for (const p of [
-      http.post('/invoices', {}),
+      http.put('/invoices', {}),
+      http.delete('/invoices'),
+      http.post('/invoices/1', {}),
+      http.put('/invoices/1', {}),
       http.delete('/invoices/1'),
       http.post('/payments', {}),
       http.put('/einvoices/info', {}),
@@ -276,6 +279,12 @@ describe('invoice/payment write block', () => {
       expect(calls).toHaveLength(0);
     },
   );
+
+  it('lets exactly POST /invoices through (create invoice)', async () => {
+    const { http, calls } = setup([{ json: { id: 1 } }]);
+    expect(await http.post('/invoices', {})).toEqual({ id: 1 });
+    expect(calls).toHaveLength(1);
+  });
 
   it('does not block lookalike paths', async () => {
     const { http, calls } = setup([{ json: {} }]);
@@ -396,7 +405,7 @@ describe('no secret leaks', () => {
     ['get 401x2', (h) => h.get('/x'), [{ status: 401, text: leak }]],
     ['delete 500', (h) => h.delete('/orders/1'), [{ status: 500, json: { message: leak } }]],
     ['config', (h) => h.post('/invoices/' + leak.replace(/ /g, ''), {}), [{ json: {} }]],
-    ['config path', (h) => h.post('/invoices', {}), [{ json: {} }]],
+    ['config path', (h) => h.put('/invoices', {}), [{ json: {} }]],
     ['payload', (h) => h.get('/x'), [{ status: 200, text: leak }]],
   ];
   it.each(cases)('%s', async (_n, run, responses) => {

@@ -64,6 +64,7 @@ export function normalizeCustomer(raw: unknown, ctx: NormalizeContext): KiotViet
     taxCode: str(r.taxCode),
     einvoice: {
       buyerName: str(r.buyerNameEInvoice),
+      displayName: str(r.nameEInvoice),
       address: str(r.addressEInvoice),
       email: str(r.emailEInvoice),
       phone: str(r.contactNumberEInvoice),
@@ -126,6 +127,7 @@ export function normalizeInvoice(raw: unknown, ctx: NormalizeContext): KiotVietI
     id,
     code: str(r.code) ?? '',
     orderId: toNumber(r.orderId),
+    reference: parseReference(r.description).reference,
     status: status(r, invoiceStage, 'invoice', ctx),
     total: toDong(r.total, ctx, 'total'),
     totalPayment: toDong(r.totalPayment, ctx, 'totalPayment'),
