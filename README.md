@@ -2,7 +2,7 @@
 
 Client KiotViet Public API cho Node ≥ 22 (TypeScript, ESM, không có dependency runtime), dùng trong `@hl/api` của Hoàng Loan. Gói này làm ba việc:
 
-- **Đẩy đơn đặt hàng** lên KiotViet. Chỉ tạo **đơn đặt hàng** (`makeInvoice: false`); kế toán chuyển đơn thành hoá đơn (và xuất HĐĐT) trên giao diện KiotViet, app đọc lại bằng `getOrderInvoicing`.
+- **Tạo hoá đơn bán thường** (`createInvoice`, `POST /invoices`): không giao hàng, không thu hộ, thanh toán đủ bằng chuyển khoản vào một tài khoản ngân hàng. HĐĐT vẫn xuất trên giao diện KiotViet. Vẫn có **đơn đặt hàng** (`createOrder`, `makeInvoice: false`) và `getOrderInvoicing` cho đơn tạm cũ.
 - **Tra/tạo/sửa khách hàng**, kèm thông tin người mua để xuất HĐĐT.
 - **Đồng bộ danh mục** (sản phẩm, chi nhánh, người dùng, kênh bán, tài khoản ngân hàng) vào Postgres để ghép sản phẩm.
 
@@ -94,9 +94,10 @@ Tạo khách (`createCustomer`) cũng có thể trả `uncertain` (đã gửi nh
 
 ### Quy tắc `uncertain` và chống bấm đôi
 
-- Ghi (`POST`/`PUT`/`DELETE`) **không bao giờ tự gửi lại** (trừ đúng một lần sau `401` với token mới). Lỗi sau khi `POST /orders` đã gửi đi (timeout, mạng, `5xx`) có `kind: 'uncertain'`: **luôn gọi `findOrderByReference(reference, { since })` trước khi thử lại** (`since` = lúc bắt đầu gửi trừ 5 phút); không tự thử lại. Phản hồi 2xx không phải JSON của một lệnh ghi cũng là `uncertain`. `raw` của lỗi `uncertain` chỉ giữ vài trường (id, code, ...) để không lộ dữ liệu khách.
+- Ghi (`POST`/`PUT`/`DELETE`) **không bao giờ tự gửi lại** (trừ đúng một lần sau `401` với token mới). Với hoá đơn: lỗi `uncertain` sau `POST /invoices` thì gọi `findInvoiceByReference(reference, { since, customerId })` trước khi thử lại. Lỗi sau khi `POST /orders` đã gửi đi (timeout, mạng, `5xx`) có `kind: 'uncertain'`: **luôn gọi `findOrderByReference(reference, { since })` trước khi thử lại** (`since` = lúc bắt đầu gửi trừ 5 phút); không tự thử lại. Phản hồi 2xx không phải JSON của một lệnh ghi cũng là `uncertain`. `raw` của lỗi `uncertain` chỉ giữ vài trường (id, code, ...) để không lộ dữ liệu khách.
 - App phải có **khoá chống bấm đôi** của riêng nó (ví dụ unique trên `reference` hoặc trạng thái "đang đẩy" trong DB); KiotViet không tự chặn đơn trùng.
-- `createOrder` luôn gửi `makeInvoice: false`. Lớp HTTP chặn mọi ghi vào `/invoices`, `/payments`, `/einvoices` (`kind: 'config'`).
+- `createOrder` luôn gửi `makeInvoice: false`. Lớp HTTP chỉ cho đúng một lệnh ghi hoá đơn: `POST /invoices` (tạo). Sửa / xoá hoá đơn và mọi ghi vào `/payments`, `/einvoices` vẫn bị chặn (`kind: 'config'`).
+- `createInvoice` không gửi `purchaseDate`, `deliveryDetail`, `orderId`; gửi `method: 'Transfer'`, `accountId`, `totalPayment`, `usingCod: false`, `description` `[HL:<reference>]`. Chưa thử trên cửa hàng thật (xem `docs/dev-findings.md`).
 - Không có trường số tiền COD: KiotViet chỉ đặt `usingCod` khi có `delivery`. Phí giao không nằm trong `total`.
 - `total` của đơn **không gồm phí giao hàng** và có thể âm. `discount` ở dòng là số tiền (đồng); với `quantity > 1` chưa xác minh là theo đơn vị hay cả dòng, nên hãy luôn truyền `expectedTotal`.
 

@@ -134,6 +134,8 @@ export type KiotVietInvoice = {
   id: number;
   code: string;
   orderId: number | null;
+  /** From `description` "[HL:<reference>] note", like orders; null when the invoice was not made by the app. */
+  reference: string | null;
   status: { code: number | null; name: string | null; stage: InvoiceStage };
   total: number;
   totalPayment: number;

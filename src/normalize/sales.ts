@@ -126,6 +126,7 @@ export function normalizeInvoice(raw: unknown, ctx: NormalizeContext): KiotVietI
     id,
     code: str(r.code) ?? '',
     orderId: toNumber(r.orderId),
+    reference: parseReference(r.description).reference,
     status: status(r, invoiceStage, 'invoice', ctx),
     total: toDong(r.total, ctx, 'total'),
     totalPayment: toDong(r.totalPayment, ctx, 'totalPayment'),

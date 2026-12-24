@@ -25,6 +25,7 @@ export { normalizeCustomer, normalizeInvoice, normalizeOrder } from './normalize
 export { parseReference, toPhoneE164 } from './normalize/common.js';
 export type { CustomerInput, UpdateCustomerInput } from './customers.js';
 export type { CreateOrderInput, CreatedOrder, OrderDefaults, OrderInvoicing } from './orders.js';
+export type { CreateInvoiceInput, CreatedInvoice } from './invoices.js';
 export type {
   InvoiceStage,
   KiotVietBankAccount,

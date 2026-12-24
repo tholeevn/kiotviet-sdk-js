@@ -166,6 +166,9 @@ Lỗi token: 400 `{ "error": "invalid_client" }` → `auth`. Token sai khi gọi
 - `branchId` của khách là số (tài liệu mảng).
 - Response đơn có `SaleChannelId`, `PriceBookId`, `SaleChannelName`, `SaleChannel` (PascalCase); `settings` PascalCase.
 
+## Tạo hoá đơn (`POST /invoices`) — chưa thử trên cửa hàng thật (24/12/2026)
+Body theo tài liệu 2.12.3: `branchId`, `customerId`, `soldById`, `saleChannelId`, `invoiceDetails[] { productId | productCode, quantity, price }`, `discount`, `totalPayment`, `method: 'Transfer'`, `accountId`, `usingCod: false`, `description`. Tài liệu không liệt kê `description` ở request (response có): nếu KiotViet không lưu, `findInvoiceByReference` không tìm lại được hoá đơn sau lỗi `uncertain`. Cần xác minh khi đẩy hoá đơn đầu tiên: hoá đơn tạo được, `description` lưu, phiếu thu CK đúng tài khoản, `total` khớp.
+
 ## Việc còn lại
 1. Chạy lại để có `order-create-tax.json` (script đã đọc `id`).
 2. Tìm mẫu trạng thái đơn khác (xác nhận, đang giao, hoàn thành) và hoá đơn gắn đơn nếu cần chuẩn hoá thêm.

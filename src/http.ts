@@ -32,6 +32,8 @@ const DEFAULT_BASE_URL = 'https://public.kiotapi.com';
 const WINDOW_MS = 3_600_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 const BLOCKED_WRITE = /^\/+(invoices|payments|einvoices)(\/|$)/i;
+/** The one invoice write this client makes: create (POST /invoices, exact path). Update / delete stay blocked. */
+const ALLOWED_INVOICE_WRITE = (method: string, path: string) => method === 'POST' && path === '/invoices';
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -158,7 +160,8 @@ export function createHttp(o: HttpOptions): Http {
       } catch {
         /* keep undecoded */
       }
-      if (BLOCKED_WRITE.test(norm.replace(/\/+/g, '/')) || BLOCKED_WRITE.test(path)) {
+      const allowed = ALLOWED_INVOICE_WRITE(method, path) && norm === '/invoices';
+      if (!allowed && (BLOCKED_WRITE.test(norm.replace(/\/+/g, '/')) || BLOCKED_WRITE.test(path))) {
         throw err('config', `writes to ${path} are blocked by this client`, path);
       }
     }
