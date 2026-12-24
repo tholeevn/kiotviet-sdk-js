@@ -13,8 +13,9 @@ export type CreateOrderInput = {
   items: Array<{
     product: { id: number } | { code: string };
     quantity: number;
+    /** VND, at most 2 decimals; KiotViet rounds the line amount itself. */
     unitPrice: number;
-    /** VND amount. Meaning for quantity > 1 is unverified (per unit per the spec vs whole line); `expectedTotal` is the safety net. */
+    /** VND amount, deducted PER UNIT (measured on a live retailer 2026-12-24: 4 × (280091 − 2), not 4 × 280091 − 2). */
     discount?: number;
     note?: string;
     taxId?: number;
@@ -76,6 +77,13 @@ function money(v: unknown, what: string): void {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) bad(`${what} must be a non-negative integer (dong)`);
 }
 
+/** Unit price: VND with at most 2 decimals (KiotViet `price` is decimal; KiotViet rounds the line amount itself). */
+function price(v: unknown, what: string): void {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || Math.abs(Math.round(v * 100) - v * 100) > 1e-6) {
+    bad(`${what} must be a non-negative amount with at most 2 decimals (dong)`);
+  }
+}
+
 function posId(v: unknown, what: string): void {
   if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) bad(`${what} must be a positive integer`);
 }
@@ -106,7 +114,7 @@ export function validateOrderInput(input: CreateOrderInput, defaults: OrderDefau
     if (typeof it.quantity !== 'number' || !Number.isFinite(it.quantity) || it.quantity <= 0) {
       bad(`items[${i}].quantity must be a number greater than 0`);
     }
-    money(it.unitPrice, `items[${i}].unitPrice`);
+    price(it.unitPrice, `items[${i}].unitPrice`);
     if (it.discount !== undefined) money(it.discount, `items[${i}].discount`);
     if (it.taxId !== undefined) posId(it.taxId, `items[${i}].taxId`);
   });

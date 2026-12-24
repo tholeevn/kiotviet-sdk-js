@@ -120,6 +120,8 @@ describe('validateOrderInput', () => {
   const v = (patch: Partial<CreateOrderInput>, d: { branchId?: number; soldById?: number } = DEFAULTS) => kind(() => validateOrderInput({ ...min, ...patch }, d));
   it('accepts valid input', () => {
     expect(v({})).toBeUndefined();
+    // Đơn giá lẻ tối đa 2 chữ số (KiotViet `price: decimal`), KiotViet tự làm tròn thành tiền.
+    expect(v({ items: [{ product: { id: 1 }, quantity: 4, unitPrice: 280090.5 }, { product: { id: 2 }, quantity: 3, unitPrice: 333333.33 }] })).toBeUndefined();
     expect(kind(() => validateOrderInput(full, DEFAULTS))).toBeUndefined();
   });
   it.each([
@@ -131,7 +133,8 @@ describe('validateOrderInput', () => {
     ['qty 0', { items: [{ product: { id: 1 }, quantity: 0, unitPrice: 1 }] }],
     ['qty -1', { items: [{ product: { id: 1 }, quantity: -1, unitPrice: 1 }] }],
     ['qty NaN', { items: [{ product: { id: 1 }, quantity: NaN, unitPrice: 1 }] }],
-    ['price 1.5', { items: [{ product: { id: 1 }, quantity: 1, unitPrice: 1.5 }] }],
+    ['price 3 decimals', { items: [{ product: { id: 1 }, quantity: 1, unitPrice: 1.505 }] }],
+    ['price NaN', { items: [{ product: { id: 1 }, quantity: 1, unitPrice: NaN }] }],
     ['price -1', { items: [{ product: { id: 1 }, quantity: 1, unitPrice: -1 }] }],
     ['discount -1', { items: [{ product: { id: 1 }, quantity: 1, unitPrice: 1, discount: -1 }] }],
     ['orderDiscount 0.5', { orderDiscount: 0.5 }],
