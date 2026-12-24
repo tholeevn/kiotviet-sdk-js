@@ -130,7 +130,7 @@ describe('findInvoiceByReference', () => {
       rawInvoice({ id: 2, description: '[HL:DH10]' }),
       rawInvoice({ id: 3, description: '[HL:DH1] x', status: 2, statusValue: 'Đã hủy' }),
       rawInvoice({ id: 4, description: '[HL:DH1] y' }),
-      rawInvoice({ id: 5 }),
+      rawInvoice({ id: 5, description: '' }),
     ])]);
     const r = await client.findInvoiceByReference('DH1', { since, customerId: 5 });
     expect(r.map((x) => x.id)).toEqual([1, 4]);
@@ -139,6 +139,18 @@ describe('findInvoiceByReference', () => {
     expect(new URL(url).pathname).toBe('/invoices');
     expect(url).toContain('customerIds=5');
     expect(url).toContain('fromPurchaseDate=2026-12-15T07%3A00%3A00');
+  });
+
+  it('list rows without a description key (KiotViet list omits it) are read in detail; cancelled rows are not', async () => {
+    const since = new Date('2026-12-15T00:00:00Z');
+    const { client, api } = setup([
+      list([rawInvoice({ id: 7 }), rawInvoice({ id: 8, status: 2, statusValue: 'Đã hủy' }), rawInvoice({ id: 9, description: '' }), rawInvoice({ id: 10 })]),
+      { json: rawInvoice({ id: 7, description: '[HL:DH1] ghi chú' }) },
+      { json: rawInvoice({ id: 10, description: 'khác' }) },
+    ]);
+    const r = await client.findInvoiceByReference('DH1', { since, customerId: 5 });
+    expect(r.map((x) => x.id)).toEqual([7]);
+    expect(api().slice(1).map((c) => new URL(c.url).pathname)).toEqual(['/invoices/7', '/invoices/10']);
   });
 
   it('validates its arguments', async () => {

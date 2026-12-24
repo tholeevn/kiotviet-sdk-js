@@ -490,7 +490,14 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
         if (bad) {
           throw new KiotVietPayloadError(`invoice ${bad.id ?? '?'} could not be read: ${bad.reason}`, { endpoint: '/invoices' });
         }
-        out.push(...p.items.filter((x) => x.reference === reference && x.status.stage !== 'cancelled'));
+        for (const x of p.items) {
+          if (x.status.stage === 'cancelled') continue;
+          // The list endpoint (2.12.1) documents no `description`: a row without the key is read in detail, otherwise a
+          // reference lookup after an `uncertain` create would always come back empty and the caller would create a duplicate.
+          const listed = isRecord(x.raw) && 'description' in x.raw;
+          const inv = listed ? x : await detail(`/invoices/${x.id}`, normalizeInvoice);
+          if (inv.reference === reference && inv.status.stage !== 'cancelled') out.push(inv);
+        }
       }
       return out;
     },
