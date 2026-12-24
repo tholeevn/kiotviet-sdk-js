@@ -360,6 +360,7 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
         taxCode: current.taxCode,
         address: current.einvoice.address,
         buyerName: current.einvoice.buyerName,
+        displayName: current.einvoice.displayName,
         email: current.einvoice.email,
         phone: current.einvoice.phone,
         idNumber: nonBlank(cr.passportNumber),

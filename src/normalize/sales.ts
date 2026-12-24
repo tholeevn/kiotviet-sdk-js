@@ -64,6 +64,7 @@ export function normalizeCustomer(raw: unknown, ctx: NormalizeContext): KiotViet
     taxCode: str(r.taxCode),
     einvoice: {
       buyerName: str(r.buyerNameEInvoice),
+      displayName: str(r.nameEInvoice),
       address: str(r.addressEInvoice),
       email: str(r.emailEInvoice),
       phone: str(r.contactNumberEInvoice),

@@ -20,6 +20,8 @@ export type CustomerInput = {
     taxCode?: string;
     address?: string;
     buyerName?: string;
+    /** Tên hiển thị trên HĐĐT (`nameEInvoice`). */
+    displayName?: string;
     email?: string;
     phone?: string;
     idNumber?: string;
@@ -67,7 +69,8 @@ function put(body: Record<string, unknown>, key: string, value: unknown): void {
  * Live-verified: code, name, contactNumber, branchId (plain number), type,
  * organization, taxCode, addressEInvoice, emailEInvoice. The remaining e-invoice
  * field names (passportNumber, buyerNameEInvoice, bankNumberEinv, ...) follow the
- * API docs and are unverified. nameEInvoice is omitted (not needed per findings).
+ * API docs and are unverified. nameEInvoice (displayName) is sent only when given: a customer created with buyerNameEInvoice
+ * alone shows an empty name in KiotViet's e-invoice section (seen on a live retailer 2026-12-24).
  */
 export function buildCustomerBody(input: UpdateCustomerInput): Record<string, unknown> {
   const b: Record<string, unknown> = {};
@@ -93,6 +96,7 @@ export function buildCustomerBody(input: UpdateCustomerInput): Record<string, un
     put(b, 'taxCode', e.taxCode);
     put(b, 'addressEInvoice', e.address);
     put(b, 'buyerNameEInvoice', e.buyerName);
+    put(b, 'nameEInvoice', e.displayName);
     put(b, 'emailEInvoice', e.email);
     if (e.phone !== undefined) {
       const e164 = toPhoneE164(e.phone);
