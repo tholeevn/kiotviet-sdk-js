@@ -61,6 +61,15 @@ describe('buildInvoiceBody', () => {
     for (const k of ['purchaseDate', 'deliveryDetail', 'orderId', 'makeInvoice', 'customer']) expect(b).not.toHaveProperty(k);
   });
 
+  it('without payment: nothing collected (whole invoice owed), no method or account', () => {
+    const { payment: _p, ...owed } = input;
+    const b = buildInvoiceBody(owed, DEFAULTS);
+    expect(b.totalPayment).toBe(0);
+    expect(b).not.toHaveProperty('method');
+    expect(b).not.toHaveProperty('accountId');
+    expect(b.usingCod).toBe(false);
+  });
+
   it('sends a note after the reference and product codes when given', () => {
     const b = buildInvoiceBody({ ...input, note: 'x', items: [{ product: { code: 'SP1' }, quantity: 1, unitPrice: 1000 }] }, DEFAULTS);
     expect(b.description).toBe('[HL:DH1] x');
@@ -73,6 +82,7 @@ describe('validateInvoiceInput', () => {
     ['accountId 0', { payment: { method: 'transfer', accountId: 0, amount: 1 } }],
     ['accountId 1.5', { payment: { method: 'transfer', accountId: 1.5, amount: 1 } }],
     ['amount negative', { payment: { method: 'transfer', accountId: 1, amount: -1 } }],
+    ['amount 0 (leave payment out instead)', { payment: { method: 'transfer', accountId: 1, amount: 0 } }],
     ['amount 3 decimals', { payment: { method: 'transfer', accountId: 1, amount: 1.005 } }],
     ['method cash', { payment: { method: 'cash', accountId: 1, amount: 1 } }],
     ['customer by code', { customer: { code: 'KH1' } }],
@@ -84,6 +94,11 @@ describe('validateInvoiceInput', () => {
 
   it('accepts valid input', () => {
     expect(kind(() => validateInvoiceInput(input, DEFAULTS))).toBeUndefined();
+  });
+
+  it('accepts input without payment', () => {
+    const { payment: _p, ...owed } = input;
+    expect(kind(() => validateInvoiceInput(owed, DEFAULTS))).toBeUndefined();
   });
 });
 
@@ -101,6 +116,13 @@ describe('createInvoice', () => {
     const { client } = setup([{ json: { data: rawInvoice({ id: 92, total: 350000, totalPayment: 350000 }) } }]);
     const r = await client.createInvoice({ ...input, expectedTotal: 350001 });
     expect(r.warnings.map((w) => w.code)).toEqual(['total_mismatch', 'payment_mismatch']);
+  });
+
+  it('without payment: warns when KiotViet records a payment anyway', async () => {
+    const { payment: _p, ...owed } = input;
+    const { client } = setup([{ json: rawInvoice({ id: 93, total: 350001, totalPayment: 350001 }) }]);
+    const r = await client.createInvoice({ ...owed, expectedTotal: 350001 });
+    expect(r.warnings.map((w) => w.code)).toEqual(['payment_mismatch']);
   });
 
   it('validates without calling the API', async () => {

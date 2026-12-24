@@ -4,12 +4,13 @@ import { validateOrderInput, type CreateOrderInput, type OrderDefaults } from '.
 import type { KiotVietWarning } from './types.js';
 
 /**
- * Plain-sale invoice (POST /invoices, docs 2.12.3): no delivery, no COD, paid in full by bank transfer. Same line fields as an
- * order (unit price with at most 2 decimals, no line discount needed). `purchaseDate` is never sent (see buildOrderBody).
+ * Plain-sale invoice (POST /invoices, docs 2.12.3): no delivery, no COD. `payment` is what was collected by bank transfer; leave it
+ * out to collect nothing (the whole invoice stays owed by the customer, like an order sent without prepayment). Same line fields
+ * as an order (unit price with at most 2 decimals, no line discount needed). `purchaseDate` is never sent (see buildOrderBody).
  */
 export type CreateInvoiceInput = Omit<CreateOrderInput, 'delivery' | 'prepayment' | 'purchaseDate' | 'customer'> & {
   customer: { id: number };
-  payment: { method: 'transfer'; accountId: number; amount: number };
+  payment?: { method: 'transfer'; accountId: number; amount: number };
 };
 
 export type CreatedInvoice = {
@@ -33,12 +34,13 @@ export function validateInvoiceInput(input: CreateInvoiceInput, defaults: OrderD
   if (!c || typeof c !== 'object' || !posInt(c.id)) bad('createInvoice requires customer.id (a positive integer)');
   const { payment, ...rest } = input;
   validateOrderInput(rest as CreateOrderInput, defaults);
-  const p = payment as { method?: unknown; accountId?: unknown; amount?: unknown } | undefined;
-  if (!p || p.method !== 'transfer') bad('payment.method must be transfer');
+  if (payment === undefined) return;
+  const p = payment as { method?: unknown; accountId?: unknown; amount?: unknown } | null;
+  if (!p || typeof p !== 'object' || p.method !== 'transfer') bad('payment.method must be transfer');
   if (!posInt(p.accountId)) bad('payment.accountId must be a positive integer');
   const a = p.amount;
-  if (typeof a !== 'number' || !Number.isFinite(a) || a < 0 || Math.abs(Math.round(a * 100) - a * 100) > 1e-6) {
-    bad('payment.amount must be a non-negative amount with at most 2 decimals (dong)');
+  if (typeof a !== 'number' || !Number.isFinite(a) || a <= 0 || Math.abs(Math.round(a * 100) - a * 100) > 1e-6) {
+    bad('payment.amount must be a positive amount with at most 2 decimals (dong); leave payment out to collect nothing');
   }
 }
 
@@ -72,9 +74,9 @@ export function buildInvoiceBody(input: CreateInvoiceInput, defaults: OrderDefau
     description: formatDescription(input.reference, input.note),
     discount: input.orderDiscount,
     invoiceDetails,
-    totalPayment: input.payment.amount,
-    method: 'Transfer',
-    accountId: input.payment.accountId,
+    totalPayment: input.payment?.amount ?? 0,
+    method: input.payment ? 'Transfer' : undefined,
+    accountId: input.payment?.accountId,
     usingCod: false,
   });
 }

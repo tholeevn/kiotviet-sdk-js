@@ -464,8 +464,9 @@ export function createKiotVietClient(o: KiotVietClientOptions): KiotVietClient {
         if (input.expectedTotal !== undefined && input.expectedTotal !== inv.total) {
           add({ code: 'total_mismatch', detail: `expected ${input.expectedTotal}, KiotViet total ${inv.total}` });
         }
-        if (input.payment.amount !== inv.totalPayment) {
-          add({ code: 'payment_mismatch', detail: `payment ${input.payment.amount}, KiotViet totalPayment ${inv.totalPayment}` });
+        const paid = input.payment?.amount ?? 0;
+        if (paid !== inv.totalPayment) {
+          add({ code: 'payment_mismatch', detail: `payment ${paid}, KiotViet totalPayment ${inv.totalPayment}` });
         }
         return { id: inv.id, code: inv.code, reference: input.reference, total: inv.total, totalPayment: inv.totalPayment, warnings, raw: res };
       } catch (e) {
