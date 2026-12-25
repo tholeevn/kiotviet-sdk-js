@@ -70,6 +70,11 @@ describe('buildInvoiceBody', () => {
     expect(b.usingCod).toBe(false);
   });
 
+  it('amount 0: nothing collected, still marked as transfer to the account', () => {
+    const b = buildInvoiceBody({ ...input, payment: { method: 'transfer', accountId: 77, amount: 0 } }, DEFAULTS);
+    expect(b).toMatchObject({ totalPayment: 0, method: 'Transfer', accountId: 77, usingCod: false });
+  });
+
   it('sends a note after the reference and product codes when given', () => {
     const b = buildInvoiceBody({ ...input, note: 'x', items: [{ product: { code: 'SP1' }, quantity: 1, unitPrice: 1000 }] }, DEFAULTS);
     expect(b.description).toBe('[HL:DH1] x');
@@ -82,7 +87,6 @@ describe('validateInvoiceInput', () => {
     ['accountId 0', { payment: { method: 'transfer', accountId: 0, amount: 1 } }],
     ['accountId 1.5', { payment: { method: 'transfer', accountId: 1.5, amount: 1 } }],
     ['amount negative', { payment: { method: 'transfer', accountId: 1, amount: -1 } }],
-    ['amount 0 (leave payment out instead)', { payment: { method: 'transfer', accountId: 1, amount: 0 } }],
     ['amount 3 decimals', { payment: { method: 'transfer', accountId: 1, amount: 1.005 } }],
     ['method cash', { payment: { method: 'cash', accountId: 1, amount: 1 } }],
     ['customer by code', { customer: { code: 'KH1' } }],
@@ -94,6 +98,10 @@ describe('validateInvoiceInput', () => {
 
   it('accepts valid input', () => {
     expect(kind(() => validateInvoiceInput(input, DEFAULTS))).toBeUndefined();
+  });
+
+  it('accepts a 0 dong transfer', () => {
+    expect(kind(() => validateInvoiceInput({ ...input, payment: { method: 'transfer', accountId: 1, amount: 0 } }, DEFAULTS))).toBeUndefined();
   });
 
   it('accepts input without payment', () => {

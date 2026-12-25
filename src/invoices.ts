@@ -5,7 +5,8 @@ import type { KiotVietWarning } from './types.js';
 
 /**
  * Plain-sale invoice (POST /invoices, docs 2.12.3): no delivery, no COD. `payment` is what was collected by bank transfer; leave it
- * out to collect nothing (the whole invoice stays owed by the customer, like an order sent without prepayment). Same line fields
+ * out to collect nothing (the whole invoice stays owed by the customer, like an order sent without prepayment). `amount: 0` also
+ * collects nothing but still sends the transfer method and account (the invoice is marked as paid by transfer, 0 dong). Same line fields
  * as an order (unit price with at most 2 decimals, no line discount needed). `purchaseDate` is never sent (see buildOrderBody).
  */
 export type CreateInvoiceInput = Omit<CreateOrderInput, 'delivery' | 'prepayment' | 'purchaseDate' | 'customer'> & {
@@ -39,8 +40,8 @@ export function validateInvoiceInput(input: CreateInvoiceInput, defaults: OrderD
   if (!p || typeof p !== 'object' || p.method !== 'transfer') bad('payment.method must be transfer');
   if (!posInt(p.accountId)) bad('payment.accountId must be a positive integer');
   const a = p.amount;
-  if (typeof a !== 'number' || !Number.isFinite(a) || a <= 0 || Math.abs(Math.round(a * 100) - a * 100) > 1e-6) {
-    bad('payment.amount must be a positive amount with at most 2 decimals (dong); leave payment out to collect nothing');
+  if (typeof a !== 'number' || !Number.isFinite(a) || a < 0 || Math.abs(Math.round(a * 100) - a * 100) > 1e-6) {
+    bad('payment.amount must be 0 or a positive amount with at most 2 decimals (dong)');
   }
 }
 
